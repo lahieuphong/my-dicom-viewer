@@ -3,8 +3,8 @@
 // Each switch must end on the selected series at its first image with the
 // loading overlay gone and an untouched view (no rotation, flip or invert,
 // fitted), rapid successive switches must settle on the last selection, and
-// useRenderingEngine must be the only one loading the stack: one setStack per
-// switch.
+// the viewport service must be the only one loading the stack: one setStack
+// per switch.
 
 import {
   MULTI_SERIES_STUDY_UID,

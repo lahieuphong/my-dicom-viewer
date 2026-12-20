@@ -104,8 +104,9 @@ export default function useMeasurementSelector(opts: UseMeasurementSelectorOpts)
    * 2. The stack the primary pane shows: change its image (or keep it, when
    *    it is already shown).
    * 3. Another stack: record the measured image as the pending navigation
-   *    and select the series; useRenderingEngine opens it there. This hook
-   *    never sets a stack, and only this path leaves a navigation pending.
+   *    and select the series; usePrimaryStackViewport opens it there.
+   *    This hook never sets a stack, and only this path leaves a
+   *    navigation pending.
    *
    * A measurement whose series has no images is left alone, as there is no
    * image to show it on. (The panel lists only measurements of a shown series

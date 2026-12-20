@@ -45,7 +45,7 @@ function getDisplayedImageId(element: HTMLDivElement) {
  * no signal either, as it drops to PRE_RENDER on every scroll or VOI change
  * until the next draw. The value is derived from Cornerstone's own events, so
  * the former polling loops and render/resize retries are no longer needed;
- * useRenderingEngine owns setStack and the render nudges for this pane.
+ * the viewport service owns setStack and the render nudges for this pane.
  */
 export function useImageReadiness({
   viewportEl,

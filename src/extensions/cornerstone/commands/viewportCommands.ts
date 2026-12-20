@@ -33,10 +33,10 @@ export type ViewportCommandOptions = {
   /** Finds a pane's Cornerstone viewport; tests pass their own. */
   getViewport?: (viewportId: string) => StackViewport | null;
   /**
-   * Owns some of the panes. An image move on one of those goes through it,
-   * so its snapshot follows; other panes (the primary) move directly.
+   * Owns the panes. Image moves go through it, so its snapshots follow;
+   * without one they move the Cornerstone viewport directly.
    */
-  viewportService?: Pick<ViewportService, 'getSnapshot' | 'setImageIndex'>;
+  viewportService?: Pick<ViewportService, 'setImageIndex'>;
 };
 
 /**
@@ -86,9 +86,7 @@ export function registerViewportCommands(
     commands.register('viewport.reset', onViewport(resetViewportView)),
     commands.register('viewport.setImageIndex', ({ viewportId, imageIndex }) => {
       if (!Number.isInteger(imageIndex) || imageIndex < 0) return false;
-      if (viewportService?.getSnapshot(viewportId)) {
-        return viewportService.setImageIndex(viewportId, imageIndex);
-      }
+      if (viewportService) return viewportService.setImageIndex(viewportId, imageIndex);
       const viewport = getViewport(viewportId);
       if (!viewport || imageIndex >= viewport.getImageIds().length) return false;
       return showViewportImage(viewport, imageIndex);

@@ -129,14 +129,13 @@ test('setImageIndex moves the pane it names within its stack', async () => {
   assert.equal(viewports.secondary.imageIndex, 2);
 });
 
-test('setImageIndex moves a pane the viewport service owns through the service', async () => {
+test('with a viewport service, setImageIndex moves panes through it', async () => {
   const viewports = { primary: fakeViewport(), secondary: fakeViewport() };
   const moves = [];
   const viewportService = {
-    getSnapshot: (id) => (id === 'secondary' ? { viewportId: id } : undefined),
     setImageIndex: async (id, imageIndex) => {
       moves.push([id, imageIndex]);
-      return imageIndex < 2;
+      return id === 'secondary' && imageIndex < 2;
     },
   };
   const commands = new CommandManager();
@@ -147,12 +146,15 @@ test('setImageIndex moves a pane the viewport service owns through the service',
 
   assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'secondary', imageIndex: 1 }), true);
   assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'secondary', imageIndex: 2 }), false);
+  assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'primary', imageIndex: 2 }), false);
   assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'secondary', imageIndex: -1 }), false);
-  assert.deepEqual(moves, [['secondary', 1], ['secondary', 2]], 'the service decides, except for invalid indexes');
-  assert.equal(viewports.secondary.imageIndex, 0, 'the owned pane is not moved behind the service');
-
-  assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'primary', imageIndex: 2 }), true);
-  assert.equal(viewports.primary.imageIndex, 2, 'a pane the service does not own moves directly');
+  assert.deepEqual(
+    moves,
+    [['secondary', 1], ['secondary', 2], ['primary', 2]],
+    'the service decides, except for invalid indexes'
+  );
+  assert.equal(viewports.secondary.imageIndex, 0, 'no pane moves behind the service');
+  assert.equal(viewports.primary.imageIndex, 0);
 });
 
 test('a pane without a viewport ignores view commands', async () => {

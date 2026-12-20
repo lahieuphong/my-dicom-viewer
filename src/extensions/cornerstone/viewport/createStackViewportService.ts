@@ -9,14 +9,17 @@ import {
   unmountStackViewport,
 } from '@/lib/viewer/stackViewportLifecycle';
 
-import { StackViewportService } from './stackViewportService';
+import {
+  StackViewportService,
+  type StackViewportServiceOptions,
+} from './stackViewportService';
 
 /**
  * A viewer's stack viewport service. Its panes share the rendering engine
- * and the tool group with the primary pane, which is what lets tools and
- * Image Slice Sync work across the grid.
+ * and the tool group, which is what lets tools and Image Slice Sync work
+ * across the grid.
  */
-export function createStackViewportService() {
+export function createStackViewportService(options?: StackViewportServiceOptions) {
   return new StackViewportService({
     initialize: initCornerstone,
     enable: (viewportId, element) => {
@@ -31,5 +34,5 @@ export function createStackViewportService() {
     },
     showStack: showPaneStack,
     showImage: showViewportImage,
-  });
+  }, options);
 }

@@ -25,7 +25,7 @@ function deferred() {
 // Stand-ins for Cornerstone: `log` records enable/disable, a viewport keeps
 // the image it shows, and showStack renders through the service's render
 // phase the way showPaneStack does.
-function setup(overrides = {}) {
+function setup(overrides = {}, options = {}) {
   const log = [];
   const viewports = new Map();
   const dependencies = {
@@ -51,7 +51,7 @@ function setup(overrides = {}) {
     },
     ...overrides,
   };
-  const service = new StackViewportService(dependencies);
+  const service = new StackViewportService(dependencies, options);
   const events = [];
   service.subscribe((event) => events.push(event));
   return { service, log, viewports, events };
@@ -300,6 +300,107 @@ test('panes render one at a time but load independently', async () => {
   firstRender.resolve();
   await Promise.all([b, c]);
   assert.deepEqual(order.slice(3), ['rendered pane-b', 'render pane-c', 'rendered pane-c']);
+});
+
+test('a pane in renderAlone does not wait for the other panes to render', async () => {
+  const firstRender = deferred();
+  const order = [];
+  const context = setup(
+    {
+      showStack: async ({ viewportId, renderPhase = (render) => render() }) => {
+        const rendered = await renderPhase(async () => {
+          order.push(`render ${viewportId}`);
+          if (viewportId === 'pane-b') await firstRender.promise;
+          order.push(`rendered ${viewportId}`);
+          return true;
+        });
+        return { outcome: 'set', rendered };
+      },
+    },
+    { renderAlone: ['primary'] }
+  );
+  await mountedPane(context, 'pane-b');
+  await mountedPane(context, 'primary');
+
+  const b = context.service.setDisplaySet('pane-b', displaySet('series-1'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await context.service.setDisplaySet('primary', displaySet('series-2'));
+  assert.deepEqual(order, ['render pane-b', 'render primary', 'rendered primary']);
+
+  firstRender.resolve();
+  await b;
+});
+
+test('preservePresentation keeps the image of a pane given the same display set', async () => {
+  const calls = [];
+  const context = setup({
+    showStack: async ({ viewport, index, keepCurrentImage }) => {
+      calls.push({ index, keepCurrentImage });
+      if (!keepCurrentImage) viewport.imageIndex = index;
+      return { outcome: keepCurrentImage ? 'kept' : 'set', rendered: true };
+    },
+  });
+  const { service } = context;
+  const element = await mountedPane(context);
+
+  await service.setDisplaySet('pane-b', displaySet('series-1', 5), {
+    imageIndex: 1,
+    preservePresentation: true,
+  });
+  context.viewports.get('pane-b').imageIndex = 3;
+  element.dispatchEvent(new CustomEvent(STACK_NEW_IMAGE, { detail: { imageIdIndex: 3 } }));
+
+  // The same series with more images, and a pending image that no longer applies.
+  await service.setDisplaySet('pane-b', displaySet('series-1', 6), {
+    imageIndex: 0,
+    preservePresentation: true,
+  });
+  assert.equal(service.getSnapshot('pane-b').imageIndex, 3);
+
+  // Another series opens at the requested image.
+  await service.setDisplaySet('pane-b', displaySet('series-2', 4), {
+    imageIndex: 2,
+    preservePresentation: true,
+  });
+  assert.equal(service.getSnapshot('pane-b').imageIndex, 2);
+
+  // Without the option, the same series starts over.
+  await service.setDisplaySet('pane-b', displaySet('series-2', 4), { imageIndex: 0 });
+
+  assert.deepEqual(calls, [
+    { index: 1, keepCurrentImage: false },
+    { index: 3, keepCurrentImage: true },
+    { index: 2, keepCurrentImage: false },
+    { index: 0, keepCurrentImage: false },
+  ]);
+});
+
+test('a pane whose stack is set moves even if its first render did not finish', async () => {
+  let rendered = false;
+  const load = deferred();
+  const context = setup({
+    showStack: async ({ viewport, index, isCancelled }) => {
+      await load.promise;
+      viewport.imageIndex = index;
+      return isCancelled() ? null : { outcome: 'set', rendered };
+    },
+  });
+  const { service } = context;
+  await mountedPane(context);
+
+  const loading = service.setDisplaySet('pane-b', displaySet('series-1', 3));
+  assert.equal(await service.setImageIndex('pane-b', 1), false, 'not while it loads');
+  load.resolve();
+  await loading;
+  assert.equal(service.getSnapshot('pane-b').error.reason, 'render');
+  assert.equal(await service.setImageIndex('pane-b', 2), true);
+  assert.equal(service.getSnapshot('pane-b').imageIndex, 2);
+
+  rendered = true;
+  await service.setDisplaySet('pane-b', displaySet('series-2', 3), { imageIndex: 0 });
+  await service.setDisplaySet('pane-b', displaySet('series-3', 0));
+  assert.equal(service.getSnapshot('pane-b').error.reason, 'empty');
+  assert.equal(await service.setImageIndex('pane-b', 0), false, 'nor after another failure');
 });
 
 test('disposing unmounts every pane and refuses new ones', async () => {

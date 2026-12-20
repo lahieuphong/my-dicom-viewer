@@ -96,7 +96,7 @@ type ViewerWorkspaceProps = {
    * the secondary panes' scrollbars move their pane.
    */
   viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
-  /** Owns the grid's secondary panes. */
+  /** The viewer's viewport service; the grid's secondary panes mount through it. */
   viewportService: ViewportService<HTMLDivElement> | null;
   isPlaying: boolean;
   fps: number;

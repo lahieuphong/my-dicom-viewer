@@ -42,7 +42,7 @@ import {
   useMeasurementBridge,
   useMeasurementSelector,
   useMeasurements,
-  useRenderingEngine,
+  usePrimaryStackViewport,
   useStackScrollWheel,
   useStackVoiPersistence,
   useViewportAutoFitOnResize,
@@ -130,7 +130,12 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   }, [mergedSeriesMap]);
 
 
-  // ---------- Rendering engine ----------
+  // ---------- Primary pane ----------
+  // The runtime's viewport service owns every pane; its commands run the
+  // toolbar's view actions (Reset View, Rotate, Flip, Invert) and the
+  // scrollbars on any pane.
+  const runtime = useBasicViewerRuntime();
+
   // A series opened for a navigation (a measurement, an SR or the sidebar)
   // starts at the requested image instead of jumping there after the first.
   const getPendingNavigationIndex = useCallback((seriesUID: string) => {
@@ -143,18 +148,14 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     viewportInstance,
     viewportEl,
     attachedStack,
-  } = useRenderingEngine({
+  } = usePrimaryStackViewport({
     elRef,
     selectedSeriesId: selectedSeries,
     mergedSeriesMap,
     onFrameIndexChange: handleViewportFrameIndexChange,
     getInitialImageIndex: getPendingNavigationIndex,
+    viewportService: runtime?.viewport ?? null,
   });
-
-  // The toolbar's view actions (Reset View, Rotate, Flip, Invert) and the
-  // scrollbars run through the runtime's commands on any pane; its viewport
-  // service owns the grid's secondary panes.
-  const runtime = useBasicViewerRuntime();
 
   const handleViewportFrameChange = useViewportFrameNavigation({
     viewportId: VIEWPORT_ID,
@@ -164,7 +165,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     setCurrentFrame,
   });
 
-  // The engine publishes the viewport once it shows its first stack;
+  // The pane publishes the viewport once it shows its first stack;
   // useSelectedSeriesLoading settles the series from there.
   const viewportReady = Boolean(viewportInstance && viewportEl);
 

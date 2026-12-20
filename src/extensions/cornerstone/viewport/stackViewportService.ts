@@ -45,6 +45,14 @@ export type EnabledStackViewport = {
   disable: () => void;
 };
 
+export type StackViewportServiceOptions = {
+  /**
+   * Panes whose final render does not wait for the other panes' renders:
+   * the primary pane, which the viewer shows first.
+   */
+  renderAlone?: readonly string[];
+};
+
 /** What the service does through Cornerstone; tests pass fakes. */
 export type StackViewportServiceDependencies = {
   /** Resolves once viewports can be enabled. */
@@ -74,6 +82,17 @@ function currentImageIndex(viewport: StackViewport): number | null {
   }
 }
 
+/**
+ * Whether a pane's stack is set: it is ready, or only its first render did
+ * not finish (the viewport may still draw it later).
+ */
+export function isStackAttached({ status, error }: Pick<ViewportSnapshot, 'status' | 'error'>) {
+  return (
+    status === 'ready' ||
+    (status === 'error' && error instanceof StackViewportError && error.reason === 'render')
+  );
+}
+
 function clampImageIndex(imageIndex: number | undefined, imageCount: number) {
   const index = Number.isInteger(imageIndex) ? Number(imageIndex) : 0;
   return Math.min(Math.max(0, imageCount - 1), Math.max(0, index));
@@ -86,11 +105,13 @@ function clampImageIndex(imageIndex: number | undefined, imageCount: number) {
  * 'error'), its display set, its current image and why it failed.
  *
  * Panes render through one pool of WebGL contexts, so the final render of
- * each load is ordered across the panes; DICOM loading stays independent,
- * so one slow request does not block every pane.
+ * each load is ordered across the panes (except those in `renderAlone`);
+ * DICOM loading stays independent, so one slow request does not block
+ * every pane.
  */
 export class StackViewportService implements ViewportService<HTMLDivElement> {
   private readonly dependencies: StackViewportServiceDependencies;
+  private readonly renderAlone: ReadonlySet<string>;
   private readonly panes = new Map<string, Pane>();
   private readonly listeners = new Set<
     (event: ViewportServiceEvent<HTMLDivElement>) => void
@@ -98,8 +119,12 @@ export class StackViewportService implements ViewportService<HTMLDivElement> {
   private renderTail: Promise<unknown> = Promise.resolve();
   private disposed = false;
 
-  constructor(dependencies: StackViewportServiceDependencies) {
+  constructor(
+    dependencies: StackViewportServiceDependencies,
+    { renderAlone = [] }: StackViewportServiceOptions = {}
+  ) {
     this.dependencies = dependencies;
+    this.renderAlone = new Set(renderAlone);
   }
 
   /**
@@ -149,8 +174,10 @@ export class StackViewportService implements ViewportService<HTMLDivElement> {
 
   /**
    * Shows a display set in a mounted pane, starting at `options.imageIndex`
-   * or its initial image; a pane that is not mounted ignores it. Resolves
-   * once the stack rendered, failed or was replaced.
+   * or its initial image; a pane that is not mounted ignores it. With
+   * `preservePresentation`, a pane already given the same display set (its
+   * images changed) keeps its current image and view instead. Resolves once
+   * the stack rendered, failed or was replaced.
    */
   async setDisplaySet(
     viewportId: string,
@@ -162,8 +189,15 @@ export class StackViewportService implements ViewportService<HTMLDivElement> {
     if (!pane || !viewport) return;
 
     const imageIds = Array.from(displaySet.imageIds);
+    const keepCurrentImage = Boolean(
+      options.preservePresentation &&
+        pane.snapshot.displaySet?.displaySetInstanceUID ===
+          displaySet.displaySetInstanceUID
+    );
     const imageIndex = clampImageIndex(
-      options.imageIndex ?? displaySet.initialImageIdIndex,
+      keepCurrentImage
+        ? pane.snapshot.imageIndex
+        : (options.imageIndex ?? displaySet.initialImageIdIndex),
       imageIds.length
     );
     this.update(viewportId, pane, {
@@ -192,8 +226,11 @@ export class StackViewportService implements ViewportService<HTMLDivElement> {
           viewportId,
           imageIds,
           index: imageIndex,
+          keepCurrentImage,
           isCancelled,
-          renderPhase: (render) => this.orderRender(render),
+          renderPhase: this.renderAlone.has(viewportId)
+            ? undefined
+            : (render) => this.orderRender(render),
         });
       } catch (cause) {
         return fail('load', cause);
@@ -210,13 +247,14 @@ export class StackViewportService implements ViewportService<HTMLDivElement> {
   }
 
   /**
-   * Moves a pane that shows its display set to an image of it. The snapshot
-   * moves first, and back to the viewport's image if the viewport did not.
+   * Moves a pane whose stack is set to an image of it, even if its first
+   * render did not finish. The snapshot moves first, and back to the
+   * viewport's image if the viewport did not.
    */
   async setImageIndex(viewportId: string, imageIndex: number): Promise<boolean> {
     const pane = this.panes.get(viewportId);
     const viewport = pane?.enabled?.viewport;
-    if (!pane || !viewport || pane.snapshot.status !== 'ready') return false;
+    if (!pane || !viewport || !isStackAttached(pane.snapshot)) return false;
     if (
       !Number.isInteger(imageIndex) ||
       imageIndex < 0 ||

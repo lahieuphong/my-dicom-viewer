@@ -1,5 +1,6 @@
 'use client';
 
+import { VIEWPORT_ID } from '@/constants/viewport';
 import {
   InMemoryMeasurementService,
   createViewerRuntime,
@@ -16,10 +17,10 @@ import { staticDicomDataSource } from '@/extensions/static-dicom-data-source';
 
 /**
  * Static OHIF-style composition for the basic viewer: one runtime per
- * mounted viewer (useBasicViewerRuntime). Its commands run the toolbar's
- * view actions and the scrollbars on any pane; its viewport service owns the
- * grid's secondary panes. The primary pane's lifecycle stays in
- * useRenderingEngine.
+ * mounted viewer (useBasicViewerRuntime). Its viewport service owns every
+ * pane of the grid; its commands run the toolbar's view actions and the
+ * scrollbars on any pane. The primary pane's final render does not wait for
+ * the other panes'.
  */
 export function createBasicViewerRuntime(viewerId: string) {
   const runtime = createViewerRuntime<
@@ -29,7 +30,7 @@ export function createBasicViewerRuntime(viewerId: string) {
   >({
     viewerId,
     commandManager: createCornerstoneCommandManager(),
-    viewportService: createStackViewportService(),
+    viewportService: createStackViewportService({ renderAlone: [VIEWPORT_ID] }),
     measurementService: new InMemoryMeasurementService(),
   });
 

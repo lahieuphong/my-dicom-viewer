@@ -26,7 +26,7 @@ export type PendingSeriesNavigation = {
   imageIndex: number;
 };
 
-// After this long without the engine attaching the selected stack, the
+// After this long without the pane attaching the selected stack, the
 // settle effect reports a slow attach once.
 const ENGINE_ATTACH_WARN_MS = 8000;
 
@@ -34,12 +34,12 @@ const ENGINE_ATTACH_WARN_MS = 8000;
  * Whether the primary pane is still loading the selected series, and the
  * settling of that series once it is shown.
  *
- * useRenderingEngine is the only owner of StackViewport.setStack for this
- * pane, opens a newly selected series at its pending navigation index and
- * publishes attachedStack once the stack's first image is drawn. The settle
- * effect then applies a navigation the engine could not (one requested for
- * the series already shown, or after the engine had started) and settles the
- * frame and loading UI. Loading starts with every series selection and ends
+ * The viewport service is the only owner of StackViewport.setStack for this
+ * pane; usePrimaryStackViewport opens a newly selected series at its pending
+ * navigation index and publishes attachedStack once the stack is set. The
+ * settle effect then applies a navigation the pane could not (one requested
+ * for the series already shown, or after its load had started) and settles
+ * the frame and loading UI. Loading starts with every series selection and ends
  * when the series is settled or its image is shown (imageAvailable).
  */
 export function useSelectedSeriesLoading({
@@ -93,7 +93,7 @@ export function useSelectedSeriesLoading({
     };
 
     // The series' files are its stack in display order: the list
-    // useRenderingEngine sets and every frame index refers to.
+    // the pane sets and every frame index refers to.
     const imageIds = mergedSeriesMap[selectedSeries]?.files ?? [];
     if (imageIds.length === 0) return cleanup;
 
@@ -111,7 +111,7 @@ export function useSelectedSeriesLoading({
       }
     })();
 
-    // A slow network only delays the engine; this effect runs again when it
+    // A slow network only delays the pane; this effect runs again when it
     // attaches the stack. Report a long wait once.
     if (!attachedViewport) {
       setLoadingStackIfChanged(true);

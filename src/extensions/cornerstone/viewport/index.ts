@@ -3,11 +3,9 @@ export { default as ViewportLoadingOverlay } from '@/components/Viewer/Viewport/
 export { default as ViewportOverlay } from '@/components/Viewer/Viewport/ViewportOverlay';
 export type { ViewportLoadingOverlayProps } from '@/components/Viewer/Viewport/ViewportLoadingOverlay';
 
-export {
-  default as useRenderingEngine,
-  useRenderingEngine as useStackRenderingEngine,
-} from '@/hooks/useRenderingEngine';
-export type { AttachedStack } from '@/hooks/useRenderingEngine';
+export { usePrimaryStackViewport } from '@/hooks/usePrimaryStackViewport';
+export type { AttachedStack } from '@/hooks/usePrimaryStackViewport';
+export { useSecondaryStackViewport } from '@/hooks/useSecondaryStackViewport';
 export {
   default as useImageReadiness,
   useImageReadiness as useViewportImageReadiness,
@@ -16,12 +14,17 @@ export { useViewportAutoFitOnResize } from '@/hooks/useViewportAutoFitOnResize';
 export { useStackVoiPersistence } from '@/hooks/useStackVoiPersistence';
 
 export { createStackViewportService } from './createStackViewportService';
-export { StackViewportError, StackViewportService } from './stackViewportService';
+export {
+  StackViewportError,
+  StackViewportService,
+  isStackAttached,
+} from './stackViewportService';
 export type {
   StackViewportFailure,
+  StackViewportServiceOptions,
   StackViewportSnapshot,
 } from './stackViewportService';
-export { useViewportSnapshot } from './useViewportSnapshot';
+export { useViewportSnapshot, useViewportSnapshotSelector } from './useViewportSnapshot';
 
 export { registerImagePositions } from '@/lib/cornerstone/imageSliceSync';
 export { createDisplaySetFromSeries } from '@/lib/viewer/displaySet';
