@@ -48,10 +48,13 @@ await runRegression(
       primaryPosition: await page.evaluate(imagePositionExpression(PRIMARY_VIEWPORT_ID)),
       secondaryPosition: await page.evaluate(imagePositionExpression(SECONDARY_VIEWPORT_ID)),
     });
+    // A position is known once the pane's image has loaded, which can lag
+    // behind its index on a slow renderer.
+    const positionsKnown = (panes) => Boolean(panes.primaryPosition && panes.secondaryPosition);
     const waitForPanes = async (isDone) => {
       let panes = await readPanes();
       const startedAt = Date.now();
-      while (!isDone(panes) && Date.now() - startedAt < 5000) {
+      while (!(isDone(panes) && positionsKnown(panes)) && Date.now() - startedAt < 10000) {
         await delay(100);
         panes = await readPanes();
       }
