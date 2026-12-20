@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { registerImagePositions } from '@/extensions/cornerstone';
+import type { StudyReportSeries } from '@/extensions/dicom-sr';
 import {
   fetchSeries,
 } from '@/extensions/static-dicom-data-source';
@@ -13,8 +14,41 @@ export type VoiRange = { lower: number; upper: number };
 
 export type SeriesMapEntry = {
   files: string[];      // imageIds for cornerstone (wadouri:... or wadors:...)
+  /** SOP Instance UID of each image in `files`; '' when unknown. */
+  sopInstanceUIDs?: string[];
   metadata: Series;
 };
+
+const isReportSeries = (series: Series) =>
+  String(series.seriesModality ?? '').toUpperCase() === 'SR';
+
+function instanceUrlPath(instance: unknown): string {
+  if (typeof instance === 'string') return instance;
+  const { url, filename } = (instance ?? {}) as { url?: string; filename?: string };
+  return url ?? filename ?? '';
+}
+
+/** The SR series of a study, with the URLs their files are fetched from. */
+function listReportSeries(
+  studyInstanceUID: string,
+  allSeries: Series[]
+): StudyReportSeries[] {
+  return allSeries.filter(isReportSeries).map((series) => {
+    const instances = (series as any).instances;
+    const urls = (Array.isArray(instances) ? instances : [])
+      .map((instance) =>
+        resolveDicomImageId(instanceUrlPath(instance), window.location.origin)
+      )
+      .filter((imageId) => /^wadouri:https?:/i.test(imageId))
+      .map((imageId) => imageId.slice('wadouri:'.length));
+    return {
+      studyInstanceUID,
+      seriesInstanceUID: series.seriesInstanceUID,
+      seriesDescription: String(series.seriesDescription ?? ''),
+      urls,
+    };
+  });
+}
 
 function getSeriesNumber(entry: SeriesMapEntry): number {
   const rawSeriesNumber = String(entry.metadata.seriesNumber ?? '').trim();
@@ -45,6 +79,7 @@ export function selectDefaultSeriesUID(
 
 export function useSeriesLoader(studyUID: string) {
   const [seriesMap, setSeriesMap] = useState<Record<string, SeriesMapEntry>>({});
+  const [reportSeries, setReportSeries] = useState<StudyReportSeries[]>([]);
   const [selectedSeries, setSelectedSeries] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +91,7 @@ export function useSeriesLoader(studyUID: string) {
     setLoading(true);
     setError(null);
     setSeriesMap({});
+    setReportSeries([]);
     setSelectedSeries('');
 
     const loadSeries = async () => {
@@ -63,7 +99,7 @@ export function useSeriesLoader(studyUID: string) {
         // 1) Fetch only the series for this study. The studies list stays lightweight.
         const allSeries = await fetchSeries(studyUID);
         // filter out SR from "image series"
-        const imageSeries = allSeries.filter(s => s.seriesModality !== 'SR');
+        const imageSeries = allSeries.filter((series) => !isReportSeries(series));
 
         const map: Record<string, SeriesMapEntry> = {};
 
@@ -74,8 +110,7 @@ export function useSeriesLoader(studyUID: string) {
             const insts = (series as any).instances ?? [];
 
             const resolvedImageIds: string[] = (Array.isArray(insts) ? insts : []).map((inst: any) => {
-              // original urlPath may be string or object with url/filename
-              const urlPath = typeof inst === 'string' ? inst : (inst.url ?? inst.filename ?? '');
+              const urlPath = instanceUrlPath(inst);
               const imageId = resolveDicomImageId(urlPath, window.location.origin);
 
               // DEV: cache-buster when running on localhost to avoid stale 304 responses during development.
@@ -109,10 +144,19 @@ export function useSeriesLoader(studyUID: string) {
                   : undefined,
               ] as const)
             );
-            const imageIds = resolvedImageIds.filter(Boolean);
+            // SR files in the study refer to images by SOP Instance UID.
+            const images = resolvedImageIds
+              .map((imageId, index) => ({
+                imageId,
+                sopInstanceUID: String(
+                  (typeof insts[index] === 'object' && insts[index]?.sopInstanceUID) || ''
+                ),
+              }))
+              .filter(({ imageId }) => Boolean(imageId));
 
             map[seriesInstanceUID] = {
-              files: imageIds,
+              files: images.map(({ imageId }) => imageId),
+              sopInstanceUIDs: images.map(({ sopInstanceUID }) => sopInstanceUID),
               metadata: series,
             };
           }
@@ -127,6 +171,7 @@ export function useSeriesLoader(studyUID: string) {
 
         if (!cancelled) {
           setSeriesMap(map);
+          setReportSeries(listReportSeries(studyUID, allSeries));
           setSelectedSeries(selectDefaultSeriesUID(map));
         }
       } catch (error) {
@@ -153,6 +198,7 @@ export function useSeriesLoader(studyUID: string) {
 
   return {
     seriesMap,
+    reportSeries,
     selectedSeries,
     setSelectedSeries,
     loadingSeries: loading,

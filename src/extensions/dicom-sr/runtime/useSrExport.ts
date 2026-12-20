@@ -23,8 +23,25 @@ import {
   collectSrMeasurementSnapshot,
   StaleMeasurementSnapshotError,
 } from './measurementSnapshot';
+import { loadStudyReport, type StudyReportSeries } from './studyReports';
 
-type SeriesMapEntry = { files: string[]; metadata: Series };
+type SeriesMapEntry = {
+  files: string[];
+  sopInstanceUIDs?: string[];
+  metadata: Series;
+};
+
+const NO_STUDY_REPORTS: readonly StudyReportSeries[] = [];
+
+/** A report to list and hydrate, created here or read from the study. */
+type LocalReportEntry = {
+  dataset: any;
+  title: string;
+  sourceSeriesInstanceUID: string | undefined;
+  reportImageIds: string[];
+  hydrated: HydratedLocalSrMeasurement[];
+  measurementGroupCount: number;
+};
 
 type UseSrExportDeps = {
   allMeasurements: AnnotationMeasurement[];
@@ -37,6 +54,8 @@ type UseSrExportDeps = {
         ) => AnnotationMeasurement[])
   ) => void;
   refreshMeasurements?: () => void;
+  /** SR series already in the study; hydrated and listed once per study. */
+  reportSeries?: readonly StudyReportSeries[];
   setLoadedSrList: (
     updater: (
       previous: LocalStructuredReport[]
@@ -127,6 +146,7 @@ export function useSrExport({
   mergedSeriesMap,
   setAllMeasurements,
   refreshMeasurements,
+  reportSeries = NO_STUDY_REPORTS,
   setLoadedSrList,
   studyUID,
   trackedSeriesUID,
@@ -140,10 +160,12 @@ export function useSrExport({
   const nextSrSeriesNumberRef = useRef(3001);
   const activeStudyUIDRef = useRef(studyUID);
   activeStudyUIDRef.current = studyUID;
+  const requestedStudyReportsRef = useRef(new Set<string>());
 
   useEffect(() => {
     const generation = ++lifecycleGenerationRef.current;
     nextSrSeriesNumberRef.current = 3001;
+    requestedStudyReportsRef.current.clear();
 
     return () => {
       if (lifecycleGenerationRef.current === generation) {
@@ -181,9 +203,14 @@ export function useSrExport({
 
   const registerLocalReport = useCallback(
     (
-      report: GeneratedStructuredReport,
-      title: string,
-      hydrated: HydratedLocalSrMeasurement[],
+      {
+        dataset,
+        title,
+        sourceSeriesInstanceUID,
+        reportImageIds,
+        hydrated,
+        measurementGroupCount,
+      }: LocalReportEntry,
       expectedGeneration: number,
       expectedStudyUID: string
     ): string => {
@@ -193,14 +220,7 @@ export function useSrExport({
         activeStudyUIDRef,
         expectedStudyUID
       );
-      const dataset = report.dataset;
       const reportSeriesUID = String(dataset.SeriesInstanceUID);
-      const sourceSeriesInstanceUID =
-        report.sourceSeriesInstanceUIDs[0];
-      const reportImageIds = createReferencedImageStack(
-        report,
-        mergedSeriesMap
-      );
 
       if (!sourceSeriesInstanceUID) {
         throw new Error('The SR report has no referenced source series.');
@@ -210,9 +230,9 @@ export function useSrExport({
         throw new Error('The SR report has no resolvable source images.');
       }
 
-      if (hydrated.length !== report.measurementGroupCount) {
+      if (hydrated.length !== measurementGroupCount) {
         throw new Error(
-          `Only ${hydrated.length}/${report.measurementGroupCount} SR measurements could be hydrated.`
+          `Only ${hydrated.length}/${measurementGroupCount} SR measurements could be hydrated.`
         );
       }
 
@@ -264,12 +284,52 @@ export function useSrExport({
       return reportSeriesUID;
     },
     [
-      mergedSeriesMap,
       refreshMeasurements,
       setAllMeasurements,
       setLoadedSrList,
     ]
   );
+
+  // Reports already in the study are listed and hydrated like the ones
+  // created here, once per study; one that cannot be read is skipped.
+  useEffect(() => {
+    if (Object.keys(mergedSeriesMap).length === 0) return;
+    const expectedGeneration = lifecycleGenerationRef.current;
+    for (const report of reportSeries) {
+      // Right after a study switch this render still holds the previous
+      // study's series.
+      if (report.studyInstanceUID !== studyUID) continue;
+      if (requestedStudyReportsRef.current.has(report.seriesInstanceUID)) continue;
+      requestedStudyReportsRef.current.add(report.seriesInstanceUID);
+
+      void loadStudyReport({ report, seriesMap: mergedSeriesMap, viewportId })
+        .then((loaded) => {
+          registerLocalReport(
+            {
+              dataset: loaded.dataset,
+              title: report.seriesDescription || 'Structured Report',
+              sourceSeriesInstanceUID: loaded.sourceSeriesInstanceUID,
+              reportImageIds: loaded.reportImageIds,
+              hydrated: loaded.hydrated,
+              measurementGroupCount: loaded.hydrated.length,
+            },
+            expectedGeneration,
+            report.studyInstanceUID
+          );
+          nextSrSeriesNumberRef.current = Math.max(
+            nextSrSeriesNumberRef.current,
+            Number(loaded.dataset.SeriesNumber ?? 0) + 1
+          );
+        })
+        .catch((error) => {
+          if (lifecycleGenerationRef.current !== expectedGeneration) return;
+          console.warn(
+            `[SR] Skipped the study report ${report.seriesDescription || report.seriesInstanceUID}:`,
+            error
+          );
+        });
+    }
+  }, [mergedSeriesMap, registerLocalReport, reportSeries, studyUID, viewportId]);
 
   const rollbackLocalReport = useCallback(
     (
@@ -413,9 +473,14 @@ export function useSrExport({
         const downloadFileName = `SR_${expectedStudyUID}_${safeTitle}.dcm`;
 
         const createdIds = registerLocalReport(
-          report,
-          title,
-          hydrated,
+          {
+            dataset: report.dataset,
+            title,
+            sourceSeriesInstanceUID: report.sourceSeriesInstanceUIDs[0],
+            reportImageIds,
+            hydrated,
+            measurementGroupCount: report.measurementGroupCount,
+          },
           expectedGeneration,
           expectedStudyUID
         );

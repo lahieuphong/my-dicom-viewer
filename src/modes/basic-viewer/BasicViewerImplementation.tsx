@@ -110,6 +110,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   const {
     seriesMap,
+    reportSeries,
     selectedSeries,
     setSelectedSeries,
     loadingSeries,
@@ -317,6 +318,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     mergedSeriesMap,
     setAllMeasurements,
     refreshMeasurements,
+    reportSeries,
     setLoadedSrList,
     studyUID,
     trackedSeriesUID,

@@ -535,6 +535,16 @@ function hydrateGroups(
   return merged;
 }
 
+/** The SOP Instance UIDs a TID 1500 report's measurement groups refer to. */
+export function listReferencedSopInstanceUIDs(dataset: any): string[] {
+  const uids = new Set<string>();
+  for (const measurementGroup of getMeasurementGroups(dataset)) {
+    const uid = findReferencedSopSequence(measurementGroup)?.ReferencedSOPInstanceUID;
+    if (uid) uids.add(String(uid));
+  }
+  return Array.from(uids);
+}
+
 export type HydratedLocalSrMeasurement = {
   annotation: any;
   measurement: AnnotationMeasurement;
