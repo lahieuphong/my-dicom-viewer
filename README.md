@@ -125,7 +125,8 @@ Series instances may carry optional patient-space geometry, as the generated
 manifest does: `imagePositionPatient`, `imageOrientationPatient` and
 `frameOfReferenceUID`. Image Slice Sync uses it to place slices of a series
 whose files have not been loaded yet; without it, only loaded slices can be
-matched.
+matched. Panes in different frames of reference have no common coordinates:
+they keep the offset between the slices they showed when sync was turned on.
 
 ## Optional Environment
 

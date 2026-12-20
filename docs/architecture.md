@@ -183,7 +183,9 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   Chrome DevTools Protocol (`scripts/run-cdp-tests.mjs`, harness chung
   `scripts/lib/cdp-harness.mjs`). Runner dùng lại viewer ở `VIEWER_ORIGIN` và
   Chrome ở `CDP_ORIGIN` nếu đang chạy; nếu không thì tự bật `next dev` và Chrome
-  (theo port của hai biến này), rồi tắt chúng khi xong. `next dev` của runner
+  (theo port của hai biến này), rồi tắt chúng khi xong. Viewer được coi là đang
+  chạy khi `/` trả lời bất kỳ mã HTTP nào, không đi theo redirect: trang đích
+  của redirect có thể compile lâu hơn timeout 3 s. `next dev` của runner
   build vào `.next-cdp` (`NEXT_DIST_DIR`, đọc trong `next.config.ts`): một
   `yarn dev` bật trong cùng checkout lúc regression đang chạy sẽ ghi lại
   `.next/dev` và làm trang của regression reload. `--list` liệt kê các
@@ -257,15 +259,31 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 - Engine chỉ resize khi một canvas lệch kích thước với element của nó
   (`resizeEngineIfNeeded`), vì `engine.resize()` xóa canvas của mọi pane. Fit
   tự động giữ rotation/flip (`fitViewportKeepingOrientation`); chỉ Reset View
-  đưa orientation về mặc định. Phần hình học giữ khung hình khi resize
-  (`lib/viewer/resizeGeometry`) là hàm thuần và có unit test.
+  đưa orientation về mặc định. `resetCamera` fit ảnh chưa xoay và xoay giữ
+  nguyên zoom, nên ảnh không vuông xoay 90° từng tràn ô (hoặc nhỏ hơn ô). Fit
+  giờ đo phần canvas mà các góc ảnh chiếm trước và sau khi xoay
+  (`lib/viewer/imageFill`, có unit test) rồi chỉnh `parallelScale` để ảnh xoay
+  chiếm ô như ảnh chưa xoay. Dữ liệu mẫu toàn ảnh vuông, nên phần này chỉ được
+  kiểm bằng probe CDP với stack tổng hợp 512×256, 256×512 và 300×700. Phần hình
+  học giữ khung hình khi resize (`lib/viewer/resizeGeometry`) là hàm thuần và
+  có unit test.
+- Cả hai pane đặt stack qua `attachStack` (`lib/viewer/stackAttach`, có unit
+  test): giữ stack đang hiện, resize engine khi cần trước `setStack`, reset
+  camera, thử lại tối đa hai lần và dừng khi lần tải đã bị hủy.
 - Sau `setStack`, mọi pane (chính và phụ) render qua cùng một helper
   `renderViewportUntilReady` (`lib/viewer/renderUntilReady`): render, chờ
   `IMAGE_RENDERED`, retry với độ trễ tăng dần. Vòng poll 120 ms của pane chính
   đã bị xóa.
 - Split layout dùng `ViewportGrid`; mỗi pane phụ có lifecycle riêng trong
   `useSecondaryStackViewport`. Image Slice Sync dùng vị trí ảnh từ manifest cho
-  series chưa load (`lib/cornerstone/imageSliceSync`).
+  series chưa load (`lib/cornerstone/imageSliceSync`). Hai pane khác frame of
+  reference giữ khoảng cách giữa hai lát đang hiện lúc bật sync, hoặc lúc một
+  pane đổi stack (`crossFrameRegistry`, có unit test); tắt hay bật lại sync thì
+  ghép lại từ đầu. `calculateViewportsSpatialRegistration` của Cornerstone 3.33
+  tra `imagePlaneModule` theo index lát thay vì image ID nên không bao giờ đăng
+  ký được, và trước đây pane kia đứng yên. Không study mẫu nào có hai series
+  khác frame of reference, nên regression `slice-sync` cho pane B báo một frame
+  of reference khác.
 
 **Phase 3–4** đã bắt đầu: `basic-viewer/application` có thêm các phần thuần
 hoặc độc lập với Cornerstone, tách ra từ `BasicViewerImplementation.tsx`:
@@ -307,9 +325,9 @@ Chỉ đường stack khác đặt điều hướng đang chờ; đường stack
 
 Còn lại:
 
-- `ViewportService` chưa có: hai hook dùng chung helper mount/render nhưng vẫn
-  là hai owner riêng (pane phụ tự `setStack` và có hàng đợi render riêng). Cần
-  gom chúng sau một service.
+- `ViewportService` chưa có: hai hook dùng chung helper mount, attach
+  (`attachStack`) và render nhưng vẫn là hai owner riêng, mỗi hook tự theo dõi
+  lần tải nào đã bị hủy. Cần gom chúng sau một service.
 - Phase 1: `createBasicViewerRuntime` đã có, nhưng `BasicViewer` chưa dùng.
 - Phase 3–4: `BasicViewerImplementation.tsx` (540 dòng) còn giữ hàng đợi chọn
   measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
