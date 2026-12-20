@@ -65,21 +65,36 @@ function resolveViewerUrl(studyUID) {
   );
 }
 
-async function preflight(viewerUrl, cdpOrigin) {
-  try {
-    const response = await fetchWithTimeout(
-      viewerUrl,
-      { method: 'HEAD', redirect: 'follow' },
-      15000
-    );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  } catch (error) {
-    throw new Error(
-      `Viewer is unavailable at ${viewerUrl}. Start it first (yarn dev). ${
-        error instanceof Error ? error.message : String(error)
-      }`
-    );
+/**
+ * Whether the viewer answers. `next dev` may take longer than one request's
+ * timeout while it compiles or the machine is busy, so a slow answer is
+ * retried; one that is not OK fails at once.
+ */
+async function checkViewer(viewerUrl, { attempts = 3, timeoutMs = 15000 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const response = await fetchWithTimeout(
+        viewerUrl,
+        { method: 'HEAD', redirect: 'follow' },
+        timeoutMs
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return;
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'AbortError';
+      if (!timedOut || attempt >= attempts) {
+        throw new Error(
+          `Viewer is unavailable at ${viewerUrl}. Start it first (yarn dev). ${
+            error instanceof Error ? error.message : String(error)
+          }${timedOut ? ` (${attempts} attempts of ${timeoutMs / 1000}s)` : ''}`
+        );
+      }
+    }
   }
+}
+
+async function preflight(viewerUrl, cdpOrigin) {
+  await checkViewer(viewerUrl);
 
   let version;
   try {

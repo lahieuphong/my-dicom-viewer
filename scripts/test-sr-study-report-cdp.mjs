@@ -2,12 +2,13 @@
 //
 // The fixture study (scripts/generate-cdp-fixtures.mjs) holds an SR (TID 1500)
 // with a Length on Frame A images 1 and 4, an SR series holding two copies of
-// it, and a copy referring to an image the study does not have. The viewer
-// used to drop the SR series of a study, and then read only the first file
-// of a series. It must list each report; opening one must show its two
-// measurements read-only over Frame A, drawn on the image, and a measurement
-// card must take the pane to its image. The report it cannot show is left out
-// of the list with a warning.
+// it, a copy referring to an image the study does not have and one under
+// another template. The viewer used to drop the SR series of a study, and
+// then read only the first file of a series. It must list each report;
+// opening one must show its two measurements read-only over Frame A, drawn on
+// the image, and a measurement card must take the pane to its image. The two
+// reports it cannot show are left out of the list, with one warning naming
+// both and why.
 
 import { FIXTURE_STUDY_UID } from './generate-cdp-fixtures.mjs';
 import {
@@ -21,6 +22,7 @@ import {
 const REPORT = 'CDP fixture report';
 const FOLLOW_UPS = ['CDP fixture follow-up (1)', 'CDP fixture follow-up (2)'];
 const BROKEN_REPORT = 'CDP fixture broken report';
+const UNSUPPORTED_REPORT = 'CDP fixture unsupported report';
 const viewButton = (label) => `document.querySelector('button[aria-label="View SR ${label}"]')`;
 const CLOSE_BUTTON = `[...document.querySelectorAll('button')].find((button) => button.title === 'Close SR')`;
 const SKIPPED_TOAST = `[...document.querySelectorAll('[data-sonner-toast][data-type="warning"]')]
@@ -75,8 +77,18 @@ await runRegression(
         description: toast.querySelector('[data-description]')?.innerText ?? null,
       };
     })()`);
-    if (skipped.title !== `Không mở được SR "${BROKEN_REPORT}"`) failures.push(`warning title: ${skipped.title}`);
-    if (!skipped.description?.includes('ảnh mà SR tham chiếu')) failures.push(`warning reason: ${skipped.description}`);
+    const titleNamesBoth =
+      skipped.title?.startsWith('Không mở được 2 SR: ') &&
+      skipped.title.includes(`"${BROKEN_REPORT}"`) &&
+      skipped.title.includes(`"${UNSUPPORTED_REPORT}"`);
+    if (!titleNamesBoth) failures.push(`warning title: ${skipped.title}`);
+    for (const reason of ['ảnh mà SR tham chiếu', 'TID 1500']) {
+      if (!skipped.description?.includes(reason)) failures.push(`warning reason without "${reason}": ${skipped.description}`);
+    }
+    const toastCount = await page.evaluate(
+      `document.querySelectorAll('[data-sonner-toast][data-type="warning"]').length`
+    );
+    if (toastCount !== 1) failures.push(`${toastCount} warning toasts, not 1`);
 
     await waitForPrimaryViewport(page);
     for (const label of [REPORT, ...FOLLOW_UPS]) {
@@ -86,7 +98,9 @@ await runRegression(
     }
     const listed = await page.evaluate(`[...document.querySelectorAll('button[aria-label^="View SR "]')]
       .map((button) => button.getAttribute('aria-label').slice('View SR '.length))`);
-    if (listed.includes(BROKEN_REPORT)) failures.push(`${BROKEN_REPORT} is listed`);
+    for (const label of [BROKEN_REPORT, UNSUPPORTED_REPORT]) {
+      if (listed.includes(label)) failures.push(`${label} is listed`);
+    }
 
     const opened = await openReport(page, REPORT, failures);
 

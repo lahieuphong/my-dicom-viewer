@@ -9,6 +9,8 @@
 //   CDP fixture follow-up       an SR series holding two copies of the report
 //   CDP fixture broken report   the report referring to an image the study
 //                               does not have, so the viewer cannot show it
+//   CDP fixture unsupported report  the report under another template than
+//                               TID 1500, which the viewer does not open
 //
 // The SR (scripts/fixtures/cdp-fixture-report.dcm) was exported once by the
 // viewer itself (the sr-workflow steps run on this study), then labelled.
@@ -46,6 +48,12 @@ const REPORT_COPIES = [
     instances: 1,
     // Frame A image 4 is not in the study as far as this report is concerned.
     replaceReference: [uid('20004'), MISSING_IMAGE_UID],
+  },
+  {
+    number: 1003,
+    description: 'CDP fixture unsupported report',
+    instances: 1,
+    templateIdentifier: '9999',
   },
 ];
 
@@ -186,6 +194,10 @@ function writeReportCopy(copy) {
       '00200013': String(instance),
     });
     if (copy.replaceReference) replaceRawReferences(dicomDict.dict, copy.replaceReference);
+    if (copy.templateIdentifier) {
+      // ContentTemplateSequence > TemplateIdentifier
+      setRawValues(dicomDict.dict['0040A504'].Value[0], { '0040DB00': copy.templateIdentifier });
+    }
     fs.writeFileSync(
       path.join(directory, `${String(instance).padStart(3, '0')}.dcm`),
       Buffer.from(dicomDict.write())
