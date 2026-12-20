@@ -127,6 +127,11 @@ export async function openViewerPage({
   const socketUrl = await preflight(viewerUrl, cdpOrigin);
 
   const runtimeErrors = [];
+  // Console messages of the dev server (Fast Refresh, HMR) and of the viewer
+  // itself, such as its reload for a broken decode worker: a reload or a
+  // remount resets the viewer (its layout, its panes) in the middle of a test.
+  const consoleMessages = [];
+  const openedAt = Date.now();
   const pendingCommands = new Map();
   let commandId = 0;
   const socket = new WebSocket(socketUrl);
@@ -162,6 +167,14 @@ export async function openViewerPage({
         message.params?.entry?.level === 'error')
     ) {
       runtimeErrors.push(message.params);
+    }
+    if (message.method === 'Runtime.consoleAPICalled') {
+      const text = (message.params?.args ?? [])
+        .map((arg) => arg.value ?? arg.description ?? '')
+        .join(' ');
+      if (/\[(Fast Refresh|HMR|viewer)\]/.test(text)) {
+        consoleMessages.push(`+${((Date.now() - openedAt) / 1000).toFixed(1)}s ${text}`);
+      }
     }
   });
   socket.addEventListener('close', () => {
@@ -289,6 +302,38 @@ export async function openViewerPage({
 
   const waitForMenuInteractive = () => evaluate(MENU_READY_EXPRESSION);
 
+  // What a failure report needs besides the test's own message: whether the
+  // document was replaced since the page opened, what the dev server and the
+  // viewer logged, and which errors the page threw.
+  const describeFailureContext = async () => {
+    const openForMs = Date.now() - openedAt;
+    let documentAgeMs = null;
+    try {
+      documentAgeMs = await evaluate('Math.round(Date.now() - performance.timeOrigin)');
+    } catch {}
+    // A document much younger than the page means it was reloaded.
+    const lines = [
+      `Page opened ${(openForMs / 1000).toFixed(1)} s ago; its document is ${
+        documentAgeMs === null ? 'unknown' : `${(documentAgeMs / 1000).toFixed(1)} s`
+      } old.`,
+    ];
+    if (consoleMessages.length > 0) {
+      lines.push(`Console: ${consoleMessages.slice(-5).join(' | ').slice(0, 600)}`);
+    }
+    if (runtimeErrors.length > 0) {
+      const messages = runtimeErrors.slice(0, 3).map((error) =>
+        String(
+          error.exceptionDetails?.exception?.description ??
+            error.exceptionDetails?.text ??
+            error.entry?.text ??
+            'unknown error'
+        ).split('\n')[0]
+      );
+      lines.push(`${runtimeErrors.length} page error(s): ${messages.join(' | ')}`);
+    }
+    return lines;
+  };
+
   const close = async () => {
     if (socket.readyState === WebSocket.OPEN) {
       try { await send('Target.closeTarget', { targetId }); } catch {}
@@ -308,6 +353,7 @@ export async function openViewerPage({
     click,
     drag,
     waitForMenuInteractive,
+    describeFailureContext,
     close,
   };
 }
@@ -321,10 +367,14 @@ export async function runRegression(label, run, pageOptions = {}) {
     console.log(JSON.stringify(summary, null, 2));
     console.log(`[${label}] passed`);
   } catch (error) {
+    const report = error instanceof Error ? error.stack ?? error.message : String(error);
+    const context = page ? await page.describeFailureContext().catch(() => []) : [];
+    // The context goes under the first line, which CI annotations quote.
+    const [headline, ...rest] = report.split('\n');
     console.error(
-      `[${label}] ${
-        error instanceof Error ? error.stack ?? error.message : String(error)
-      }`
+      [headline, ...context, ...rest]
+        .map((line, index) => (index <= context.length ? `[${label}] ${line}` : line))
+        .join('\n')
     );
     process.exitCode = 1;
   } finally {

@@ -1,8 +1,10 @@
-// Regression test: pane-scoped dialogs in a split layout.
+// Regression test: pane-scoped dialogs and navigation in a split layout.
 //
 // With pane A and pane B on different series, the DICOM Tag Browser must open
 // on the active pane's series, and a user calibration drawn in pane B must
-// calibrate pane B's image without touching the primary pane's series.
+// calibrate pane B's image without touching the primary pane's series. Pane
+// B's scrollbar (the viewport.setImageIndex command, through the viewport
+// service that owns pane B) must move pane B and leave pane A where it is.
 
 import {
   MULTI_SERIES_STUDY_UID,
@@ -31,6 +33,63 @@ function calibrationExpression(viewportId) {
           .get('calibratedPixelSpacing', imageId) ?? null
       : null;
   })()`;
+}
+
+function imageIndexExpression(viewportId) {
+  return `(() => {
+    const viewport = window.__cornerstoneCore
+      ?.getRenderingEngine?.('${RENDERER_ID}')
+      ?.getViewport?.('${viewportId}');
+    return viewport
+      ? { index: viewport.getCurrentImageIdIndex(), count: viewport.getImageIds().length }
+      : null;
+  })()`;
+}
+
+async function pressScrollbarKey(page, viewportId, key, keyCode) {
+  await page.evaluate(`document.querySelector(
+    '[data-viewport-pane="${viewportId}"] [role="scrollbar"]'
+  ).focus()`);
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.cdp('Input.dispatchKeyEvent', {
+      type, key, code: key, windowsVirtualKeyCode: keyCode,
+    });
+  }
+}
+
+// Moves pane B with its scrollbar's End and Home keys; returns what failed.
+async function checkPaneScrollbar(page) {
+  const failures = [];
+  const primaryBefore = await page.evaluate(imageIndexExpression(PRIMARY_VIEWPORT_ID));
+  const paneB = await page.evaluate(imageIndexExpression(SECONDARY_VIEWPORT_ID));
+  if (!paneB || paneB.count < 2) {
+    return [`pane B needs a multi-image stack, found ${JSON.stringify(paneB)}`];
+  }
+
+  for (const [key, keyCode, target] of [
+    ['End', 35, paneB.count - 1],
+    ['Home', 36, 0],
+  ]) {
+    await pressScrollbarKey(page, SECONDARY_VIEWPORT_ID, key, keyCode);
+    try {
+      await page.waitFor(
+        `${imageIndexExpression(SECONDARY_VIEWPORT_ID)}?.index === ${target}`,
+        `pane B scrollbar ${key} to show image ${target + 1}`,
+        { timeoutMs: 30000 }
+      );
+    } catch {
+      const actual = await page.evaluate(imageIndexExpression(SECONDARY_VIEWPORT_ID));
+      failures.push(`pane B scrollbar ${key} left pane B at ${JSON.stringify(actual)}`);
+    }
+  }
+
+  const primaryAfter = await page.evaluate(imageIndexExpression(PRIMARY_VIEWPORT_ID));
+  if (primaryAfter?.index !== primaryBefore?.index) {
+    failures.push(
+      `pane B scrollbar moved the primary pane from ${primaryBefore?.index} to ${primaryAfter?.index}`
+    );
+  }
+  return failures;
 }
 
 async function readTagBrowserSeries(page) {
@@ -65,6 +124,9 @@ await runRegression(
     const secondarySeries = SERIES_PAIR.find((series) => series !== primarySeries);
     await selectPaneSeries(page, SECONDARY_VIEWPORT_ID, secondarySeries);
     const failures = [];
+
+    // Pane B's scrollbar moves pane B only.
+    failures.push(...(await checkPaneScrollbar(page)));
 
     // DICOM Tag Browser follows the active pane.
     await activatePane(page, SECONDARY_VIEWPORT_ID);
