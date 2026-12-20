@@ -27,6 +27,7 @@ import {
   useStudyMeta,
   useViewerToolMode,
   useViewportFrameNavigation,
+  useWorkspaceSeries,
   type PendingSeriesNavigation,
 } from './application';
 import { createLatestWinsQueue } from '@/lib/utils/asyncQueues';
@@ -54,6 +55,7 @@ import { useSrExport } from '@/extensions/dicom-sr';
 import { hasActiveAnnotationInteraction } from '@/lib/cornerstone/annotationInteraction';
 
 import { isAnnotationRemovalTombstoned } from '@/lib/viewer/annotationHelpers';
+import { renderViewportIfAlive } from '@/lib/viewer/safeRender';
 
 const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const viewportId = VIEWPORT_ID;
@@ -63,16 +65,17 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   // ==============================
   const elRef = useRef<HTMLDivElement | null>(null);
 
-  // signal that component has been unmounted (hard abort)
-  const abortRef = useRef(false);
+  // Set once the viewer unmounts: renders requested after that are dropped.
+  // Declared first, so on unmount its cleanup runs before the cleanups of
+  // every other effect here, which may still request a render.
+  const unmountedRef = useRef(false);
   useEffect(() => {
     // React StrictMode runs setup -> cleanup -> setup in development while
     // preserving refs. Reset here so the second setup is a live viewer again.
-    abortRef.current = false;
+    unmountedRef.current = false;
 
     return () => {
-      // mark globally aborted on unmount
-      abortRef.current = true;
+      unmountedRef.current = true;
     };
   }, []);
 
@@ -114,30 +117,12 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   } = useSeriesLoader(studyUID);
 
   const mergedSeriesMap = seriesMap;
-  const [workspaceActiveSeriesUID, setWorkspaceActiveSeriesUID] =
-    useState(selectedSeries);
-  const [visibleViewportSeriesUIDs, setVisibleViewportSeriesUIDs] =
-    useState<string[]>(selectedSeries ? [selectedSeries] : []);
-  const trackedSeriesUID = workspaceActiveSeriesUID || selectedSeries;
-
-  const handleVisibleViewportSeriesChange = useCallback(
-    (seriesUIDs: string[]) => {
-      const next = Array.from(new Set(seriesUIDs.filter(Boolean)));
-      setVisibleViewportSeriesUIDs((current) =>
-        current.length === next.length &&
-        current.every((seriesUID, index) => seriesUID === next[index])
-          ? current
-          : next
-      );
-    },
-    []
-  );
-
-  useEffect(() => {
-    setWorkspaceActiveSeriesUID((current) =>
-      current && mergedSeriesMap[current] ? current : selectedSeries
-    );
-  }, [mergedSeriesMap, selectedSeries]);
+  const {
+    trackedSeriesUID,
+    visibleSeriesUIDs,
+    setActiveSeriesUID,
+    handleVisibleSeriesChange,
+  } = useWorkspaceSeries({ selectedSeries, seriesMap: mergedSeriesMap });
 
   // Refs that track mutable things used inside stable handlers
   const mergedSeriesMapRef = useRef(mergedSeriesMap);
@@ -254,37 +239,13 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const { allMeasurements, setAllMeasurements, handleMeasurementsChange } =
     useMeasurementList({ studyUID, seriesMapRef: mergedSeriesMapRef });
 
-  // Helper: safe engine/viewport checks + safe render/resize wrappers
-  // Helper robust: kiểm tra engine/viewport + safe wrappers
-  const isRenderingEngineAlive = useCallback((eng: any) => {
-    try {
-      // if component fully aborted/unmounted, treat engine as dead
-      if (abortRef.current) return false;
-      if (!eng) return false;
-      if ((eng as any)._destroyed === true) return false;
-      if ((eng as any).destroyed === true) return false;
-      if ((eng as any).isDestroyed === true) return false;
-      return typeof eng.renderViewport === 'function' || typeof eng.resize === 'function';
-    } catch {
-      return false;
-    }
-  }, []);
-
-  const safeRenderViewport = useCallback((vpId = VIEWPORT_ID) => {
-    try {
-      if (abortRef.current) return;
-      const eng = renderingEngineRef.current as any;
-      if (!eng) return;
-      if (!isRenderingEngineAlive(eng)) return;
-      try {
-        eng.renderViewport?.(vpId);
-      } catch (err: any) {
-        const msg = String(err || '').toLowerCase();
-        if (msg.includes('destroy')) return;
-      }
-    } catch (e) {
-    }
-  }, [isRenderingEngineAlive, renderingEngineRef]);
+  const safeRenderViewport = useCallback(
+    (vpId = VIEWPORT_ID) => {
+      if (unmountedRef.current) return;
+      renderViewportIfAlive(renderingEngineRef.current, vpId);
+    },
+    [renderingEngineRef]
+  );
 
   const blurViewportActiveElement = useCallback(() => {
     try {
@@ -411,7 +372,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     renderingEngineRender: safeRenderViewport,
     hiddenMeasurements,
     selectedSeries,
-    visibleSeriesUIDs: visibleViewportSeriesUIDs,
+    visibleSeriesUIDs,
     activeSrId,
     mergedSeriesMap,
     onAutoSelect: handleAutoSelectMeasurement,
@@ -522,8 +483,8 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       studyDescription={studyMeta.studyDescription}
       seriesMap={mergedSeriesMap}
       selectedSeries={selectedSeries}
-      onActiveViewportSeriesChange={setWorkspaceActiveSeriesUID}
-      onVisibleViewportSeriesChange={handleVisibleViewportSeriesChange}
+      onActiveViewportSeriesChange={setActiveSeriesUID}
+      onVisibleViewportSeriesChange={handleVisibleSeriesChange}
       onSelectSeries={handleSelectImageSeries}
       onSelectMobileSeries={handleSelectMobileImageSeries}
       sidebarCollapsed={sidebarCollapsed}

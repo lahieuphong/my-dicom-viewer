@@ -33,3 +33,4 @@ export { useStudyMeta } from './useStudyMeta';
 export { useMeasurementList } from './useMeasurementList';
 export { useStructuredReports } from './useStructuredReports';
 export { useCinePlayback, useViewportFrameNavigation } from './useViewportFrame';
+export { useWorkspaceSeries } from './useWorkspaceSeries';
