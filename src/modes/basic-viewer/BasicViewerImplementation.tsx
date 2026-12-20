@@ -14,6 +14,7 @@ import {
   notifyStudyReportSkipped,
   resolveSeriesFromImageId as resolveSeriesUIDFromImageId,
   selectDefaultSeriesUID,
+  useBasicViewerRuntime,
   useBatchedFrameState,
   useCinePlayback,
   useHiddenMeasurements,
@@ -37,15 +38,12 @@ import { VIEWPORT_ID } from '@/constants/viewport';
 
 import { ViewerWorkspace, useViewerLayout } from '@/extensions/default';
 import {
-  useFlipHorizontal,
   useImageReadiness,
   useInvert,
   useMeasurementBridge,
   useMeasurementSelector,
   useMeasurements,
   useRenderingEngine,
-  useResetViewer,
-  useRotate,
   useStackScrollWheel,
   useStackVoiPersistence,
   useViewportAutoFitOnResize,
@@ -185,30 +183,21 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     setCurrentFrame,
   });
 
-  const clearPersistedVoi = useStackVoiPersistence({
+  useStackVoiPersistence({
     viewportInstance,
     viewportEl,
     stackKey: selectedSeries,
   });
 
 
-  const rotate = useRotate(viewportInstance);
-  const flipHorizontal = useFlipHorizontal(renderingEngineRef, viewportId);
-  const {
-    isInverted,
-    canInvert,
-    toggleInvert,
-    syncInvertFromViewport,
-  } = useInvert({
+  // Reset View, Rotate and Flip run through the runtime's commands on
+  // whichever pane is active.
+  const runtime = useBasicViewerRuntime();
+  const { isInverted, canInvert, toggleInvert } = useInvert({
     viewportInstance,
     stackKey: selectedSeries,
     enabled: imageAvailable && !loadingStack,
   });
-  const resetViewer = useResetViewer(viewportInstance, clearPersistedVoi);
-  const resetViewerAndSyncInvert = useCallback(() => {
-    resetViewer();
-    syncInvertFromViewport();
-  }, [resetViewer, syncInvertFromViewport]);
   // useViewerLayout: quản lý grid + collapsed state cho sidebar & measurement panel
   const {
     gridCols,
@@ -517,9 +506,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       selectedMeasurementUID={selectedMeasurementUID}
       activeTool={activeTool}
       onSelectTool={handleSelectTool}
-      onReset={resetViewerAndSyncInvert}
-      onRotate90={() => rotate()}
-      onFlipHorizontal={() => flipHorizontal()}
+      viewportCommands={runtime?.commands ?? null}
       isInverted={isInverted}
       canInvert={canInvert}
       onToggleInvert={toggleInvert}

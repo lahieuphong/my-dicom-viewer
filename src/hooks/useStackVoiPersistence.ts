@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Enums as CoreEnums,
   type StackViewport,
@@ -12,6 +12,7 @@ import {
 } from '@cornerstonejs/tools';
 
 import { TOOL_GROUP } from '@/constants/toolgroup';
+import { VIEW_RESET_EVENT } from '@/lib/viewer/viewportActions';
 
 type VoiRange = {
   lower: number;
@@ -47,7 +48,8 @@ function rangesEqual(a: VoiRange | undefined, b: VoiRange): boolean {
  *
  * Cornerstone's GPU stack keeps this presentation itself. Its CPU fallback can
  * restore each image's metadata VOI, so we retain only a confirmed WindowLevel
- * interaction and re-apply it after STACK_NEW_IMAGE has fully settled.
+ * interaction and re-apply it after STACK_NEW_IMAGE has fully settled. Reset
+ * View forgets it, so it cannot overwrite the image default afterwards.
  */
 export function useStackVoiPersistence({
   viewportInstance,
@@ -55,11 +57,6 @@ export function useStackVoiPersistence({
   stackKey,
 }: UseStackVoiPersistenceOptions) {
   const userVoiRef = useRef<VoiRange | null>(null);
-  const clearPersistedVoi = useCallback(() => {
-    // This also invalidates any STACK_NEW_IMAGE microtask that captured the
-    // previous object reference before Reset View was requested.
-    userVoiRef.current = null;
-  }, []);
 
   useEffect(() => {
     userVoiRef.current = null;
@@ -167,10 +164,17 @@ export function useStackVoiPersistence({
       ToolEnums.Events.TOUCH_END,
       handleTouchEnd as EventListener
     );
+    // Reset View runs synchronously, so this also invalidates a
+    // STACK_NEW_IMAGE microtask that captured the range before the reset.
+    const handleViewReset = () => {
+      userVoiRef.current = null;
+    };
+
     viewportEl.addEventListener(
       CoreEnums.Events.STACK_NEW_IMAGE,
       handleStackNewImage as EventListener
     );
+    viewportEl.addEventListener(VIEW_RESET_EVENT, handleViewReset);
 
     return () => {
       disposed = true;
@@ -190,10 +194,9 @@ export function useStackVoiPersistence({
         CoreEnums.Events.STACK_NEW_IMAGE,
         handleStackNewImage as EventListener
       );
+      viewportEl.removeEventListener(VIEW_RESET_EVENT, handleViewReset);
     };
   }, [stackKey, viewportEl, viewportInstance]);
-
-  return clearPersistedVoi;
 }
 
 export default useStackVoiPersistence;

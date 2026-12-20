@@ -4,7 +4,10 @@ export {
 } from './manifest';
 export type { CornerstoneExtensionManifest } from './manifest';
 
-export { createCornerstoneCommandManager } from './commands';
+export {
+  createCornerstoneCommandManager,
+  registerViewportCommands,
+} from './commands';
 export type { CornerstoneCommandSchema } from './commands';
 
 export {
@@ -43,10 +46,7 @@ export {
   toolNameMap,
   useCine,
   useCalibrationLine,
-  useFlipHorizontal,
   useInvert,
-  useResetViewer,
-  useRotate,
   useStackPrefetch,
   useStackScrollWheel,
   useToolManager,

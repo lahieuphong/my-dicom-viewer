@@ -11,9 +11,16 @@ import {
 /**
  * Toolbar view actions for one stack viewport. The primary pane and every
  * secondary pane in a split layout share these, so a viewport behaves the
- * same whichever pane is active. Callers own any extra state (persisted VOI,
- * UI toggle state) and handle a viewport that is mounting or unmounting.
+ * same whichever pane is active. Callers own any extra state (UI toggle
+ * state) and handle a viewport that is mounting or unmounting.
  */
+
+/**
+ * Dispatched on a viewport's element once Reset View has run. State kept
+ * beside a pane (a persisted VOI, the invert toggle) listens for it, so every
+ * caller resets a pane the same way.
+ */
+export const VIEW_RESET_EVENT = 'viewer:view-reset';
 
 /**
  * The default camera: no rotation or flip, image fitted and centred. Does not
@@ -47,6 +54,7 @@ export function resetViewportView(viewport: StackViewport) {
   // A reset view is fitted again, so later grid changes may refit it.
   clearViewportCameraUserModified(viewport.element as HTMLElement | null);
   viewport.render();
+  viewport.element?.dispatchEvent(new CustomEvent(VIEW_RESET_EVENT));
 }
 
 /**

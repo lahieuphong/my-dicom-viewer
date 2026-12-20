@@ -7,17 +7,16 @@ import {
 } from '@/platform/core';
 import {
   createCornerstoneCommandManager,
+  registerViewportCommands,
   stackSopClassHandler,
   type CornerstoneCommandSchema,
 } from '@/extensions/cornerstone';
 import { staticDicomDataSource } from '@/extensions/static-dicom-data-source';
 
 /**
- * Static OHIF-style composition for the basic viewer.
- *
- * BasicViewerImplementation does not consume this runtime yet; exporting the
- * factory makes the intended ownership explicit without changing today's
- * Cornerstone lifecycle.
+ * Static OHIF-style composition for the basic viewer: one runtime per
+ * mounted viewer (useBasicViewerRuntime). Its commands run the toolbar's
+ * view actions on any pane; the Cornerstone lifecycle stays in the hooks.
  */
 export function createBasicViewerRuntime(viewerId: string) {
   const runtime = createViewerRuntime<
@@ -30,6 +29,7 @@ export function createBasicViewerRuntime(viewerId: string) {
     measurementService: new InMemoryMeasurementService(),
   });
 
+  registerViewportCommands(runtime.commands);
   runtime.displaySets.registerSopClassHandler(stackSopClassHandler);
   runtime.registerService('dataSource', staticDicomDataSource);
 

@@ -15,6 +15,7 @@ import {
   VIEWER_RIGHT_PANEL_COLLAPSED,
 } from '@/constants/viewerLayout';
 import { VIEWPORT_ID } from '@/constants/viewport';
+import type { CornerstoneCommandSchema } from '@/extensions/cornerstone';
 import type { AnnotationMeasurement } from '@/hooks/useMeasurements';
 import { useCine } from '@/hooks/useCine';
 import { useCalibrationLine } from '@/hooks/useCalibrationLine';
@@ -25,11 +26,10 @@ import { useViewerPanelResize } from '@/hooks/useViewerPanelResize';
 import { cancelActiveAnnotationInteraction } from '@/lib/cornerstone/annotationInteraction';
 import {
   readViewportInvert,
-  resetViewportView,
-  rotateViewportClockwise,
-  toggleViewportFlipHorizontal,
   toggleViewportInvert,
+  VIEW_RESET_EVENT,
 } from '@/lib/viewer/viewportActions';
+import type { CommandManager } from '@/platform/core';
 
 import { MeasurementPanel } from '@/components/Viewer/Measurement';
 import { SeriesSidebar } from '@/components/Viewer/Series';
@@ -55,6 +55,10 @@ import {
 
 type SeriesSidebarProps = ComponentProps<typeof SeriesSidebar>;
 type MeasurementPanelProps = ComponentProps<typeof MeasurementPanel>;
+
+function reportToolbarCommandError(error: unknown) {
+  console.warn('[toolbar] The view command failed:', error);
+}
 
 type ViewerWorkspaceProps = {
   loadingSeries: boolean;
@@ -95,9 +99,8 @@ type ViewerWorkspaceProps = {
   selectedMeasurementUID: string | null;
   activeTool: ToolID;
   onSelectTool: (tool: ToolID) => void;
-  onReset: () => void;
-  onRotate90: () => void;
-  onFlipHorizontal: () => void;
+  /** The viewer's commands; Reset View, Rotate and Flip run on the active pane. */
+  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
   isInverted: boolean;
   canInvert: boolean;
   onToggleInvert: () => void;
@@ -156,9 +159,7 @@ export default function ViewerWorkspace({
   selectedMeasurementUID,
   activeTool,
   onSelectTool,
-  onReset,
-  onRotate90,
-  onFlipHorizontal,
+  viewportCommands,
   isInverted,
   canInvert,
   onToggleInvert,
@@ -296,11 +297,13 @@ export default function ViewerWorkspace({
       CoreEnums.Events.VIEWPORT_NEW_IMAGE_SET,
       syncInvertState
     );
+    toolbarViewportEl.addEventListener(VIEW_RESET_EVENT, syncInvertState);
     return () => {
       toolbarViewportEl.removeEventListener(
         CoreEnums.Events.VIEWPORT_NEW_IMAGE_SET,
         syncInvertState
       );
+      toolbarViewportEl.removeEventListener(VIEW_RESET_EVENT, syncInvertState);
     };
   }, [
     activeStackViewport,
@@ -309,39 +312,32 @@ export default function ViewerWorkspace({
     toolbarViewportEl,
   ]);
 
-  // The primary pane keeps its hooks because they own extra state (persisted
-  // VOI, invert UI state); every pane runs the same view actions underneath.
+  // View commands run on the active pane, or on the primary pane while the
+  // active one has no viewport yet.
+  const toolbarViewportId =
+    activeViewportId !== VIEWPORT_ID && activeStackViewport
+      ? activeViewportId
+      : VIEWPORT_ID;
   const resetActiveViewport = useCallback(() => {
-    if (activeViewportId === VIEWPORT_ID || !activeStackViewport) {
-      onReset();
-      return;
-    }
-    try {
-      resetViewportView(activeStackViewport);
-      setActiveSecondaryInverted(false);
-    } catch {}
-  }, [activeStackViewport, activeViewportId, onReset]);
+    viewportCommands
+      ?.execute('viewport.reset', { viewportId: toolbarViewportId })
+      .catch(reportToolbarCommandError);
+  }, [toolbarViewportId, viewportCommands]);
 
   const rotateActiveViewport = useCallback(() => {
-    if (activeViewportId === VIEWPORT_ID || !activeStackViewport) {
-      onRotate90();
-      return;
-    }
-    try {
-      rotateViewportClockwise(activeStackViewport);
-    } catch {}
-  }, [activeStackViewport, activeViewportId, onRotate90]);
+    viewportCommands
+      ?.execute('viewport.rotate', { viewportId: toolbarViewportId, degrees: 90 })
+      .catch(reportToolbarCommandError);
+  }, [toolbarViewportId, viewportCommands]);
 
   const flipActiveViewport = useCallback(() => {
-    if (activeViewportId === VIEWPORT_ID || !activeStackViewport) {
-      onFlipHorizontal();
-      return;
-    }
-    try {
-      toggleViewportFlipHorizontal(activeStackViewport);
-    } catch {}
-  }, [activeStackViewport, activeViewportId, onFlipHorizontal]);
+    viewportCommands
+      ?.execute('viewport.flipHorizontal', { viewportId: toolbarViewportId })
+      .catch(reportToolbarCommandError);
+  }, [toolbarViewportId, viewportCommands]);
 
+  // The primary pane keeps its invert hook because it owns the invert UI
+  // state of that pane.
   const toggleActiveInvert = useCallback(() => {
     if (activeViewportId === VIEWPORT_ID || !activeStackViewport) {
       onToggleInvert();

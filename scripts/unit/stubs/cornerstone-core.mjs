@@ -22,3 +22,10 @@ export class RenderingEngine {
     this.id = id;
   }
 }
+
+// No viewport is enabled in unit tests; tests pass their own viewport lookup.
+export function getEnabledElementByViewportId() {
+  return undefined;
+}
+
+export class StackViewport {}

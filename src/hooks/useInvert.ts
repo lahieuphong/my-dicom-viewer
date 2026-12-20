@@ -6,6 +6,7 @@ import { Enums, type StackViewport } from '@cornerstonejs/core';
 import {
   readViewportInvert,
   toggleViewportInvert,
+  VIEW_RESET_EVENT,
 } from '@/lib/viewer/viewportActions';
 
 export type UseInvertOptions = {
@@ -21,8 +22,6 @@ export type UseInvertResult = {
   canInvert: boolean;
   /** Toggles the live viewport value and returns the value actually applied. */
   toggleInvert: () => boolean;
-  /** Re-reads the live viewport value and returns the synchronized value. */
-  syncInvertFromViewport: () => boolean;
 };
 
 /**
@@ -104,19 +103,22 @@ export function useInvert({
     // setStack resets presentation properties before the new image is ready.
     // This low-frequency event keeps the UI aligned even if readiness never
     // exposes a separate false -> true transition for a very fast stack swap.
-    const handleNewImageSet = () => {
+    // Reset View restores the image's default invert.
+    const resyncInvert = () => {
       if (enabled) syncInvertFromViewport();
     };
 
     element.addEventListener(
       Enums.Events.VIEWPORT_NEW_IMAGE_SET,
-      handleNewImageSet
+      resyncInvert
     );
+    element.addEventListener(VIEW_RESET_EVENT, resyncInvert);
     return () => {
       element.removeEventListener(
         Enums.Events.VIEWPORT_NEW_IMAGE_SET,
-        handleNewImageSet
+        resyncInvert
       );
+      element.removeEventListener(VIEW_RESET_EVENT, resyncInvert);
     };
   }, [enabled, syncInvertFromViewport, viewportInstance]);
 
@@ -124,7 +126,6 @@ export function useInvert({
     isInverted,
     canInvert,
     toggleInvert,
-    syncInvertFromViewport,
   };
 }
 
