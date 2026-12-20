@@ -3,7 +3,7 @@
 // Rotate, Flip, Invert and Reset must apply to the active pane only, and
 // Reset must return that pane to a fitted, unrotated, unflipped, uninverted
 // view, for the primary pane as well as for a secondary pane, with the Invert
-// menu item unchecked again. The primary pane keeps a dragged Window/Level
+// menu item unchecked again. The Invert menu item shows the active pane. The primary pane keeps a dragged Window/Level
 // while its stack scrolls; Reset must forget it, or the next image brings it
 // back.
 
@@ -111,6 +111,16 @@ await runRegression('test:viewer:toolbar-actions', async (page) => {
   const invertChecked = await readOtherItemChecked(page, 'invert');
   if (invertChecked !== 'true') {
     failures.push(`Invert menu item shows ${invertChecked} for inverted pane B`);
+  }
+  await activatePane(page, PRIMARY_VIEWPORT_ID);
+  const primaryChecked = await readOtherItemChecked(page, 'invert');
+  if (primaryChecked !== 'false') {
+    failures.push(`Invert menu item shows ${primaryChecked} for the primary pane while pane B is inverted`);
+  }
+  await activatePane(page, SECONDARY_VIEWPORT_ID);
+  const backOnPaneB = await readOtherItemChecked(page, 'invert');
+  if (backOnPaneB !== 'true') {
+    failures.push(`Invert menu item shows ${backOnPaneB} back on inverted pane B`);
   }
 
   await runOtherAction(page, 'reset');
