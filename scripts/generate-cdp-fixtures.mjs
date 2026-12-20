@@ -6,10 +6,14 @@
 //                       (Image Slice Sync across frames)
 //   CDP fixture report  a measurement SR (TID 1500) already in the study,
 //                       with a Length on Frame A images 1 and 4
+//   CDP fixture follow-up       an SR series holding two copies of the report
+//   CDP fixture broken report   the report referring to an image the study
+//                               does not have, so the viewer cannot show it
 //
 // The SR (scripts/fixtures/cdp-fixture-report.dcm) was exported once by the
 // viewer itself (the sr-workflow steps run on this study), then labelled.
 // It refers to Frame A by the fixed UIDs below: export it again if they change.
+// The other SR series are copies of it with new UIDs.
 //
 // Files go to public/cdp-fixtures/ (gitignored) with their own manifest; the
 // app reads that manifest only when DICOM_FIXTURE_MANIFEST names it, which
@@ -33,6 +37,17 @@ const MR_IMAGE_STORAGE = '1.2.840.10008.5.1.4.1.1.4';
 const EXPLICIT_VR_LITTLE_ENDIAN = '1.2.840.10008.1.2.1';
 const uid = (suffix) => `2.25.8172635401726354017263540${suffix}`;
 const REPORT_FIXTURE = path.join(projectRoot, 'scripts', 'fixtures', 'cdp-fixture-report.dcm');
+const MISSING_IMAGE_UID = uid('900001');
+const REPORT_COPIES = [
+  { number: 1001, description: 'CDP fixture follow-up', instances: 2 },
+  {
+    number: 1002,
+    description: 'CDP fixture broken report',
+    instances: 1,
+    // Frame A image 4 is not in the study as far as this report is concerned.
+    replaceReference: [uid('20004'), MISSING_IMAGE_UID],
+  },
+];
 
 const SERIES = [
   {
@@ -136,6 +151,48 @@ function writeInstance(series, slice) {
   fs.writeFileSync(filePath, Buffer.from(dicomDict.write()));
 }
 
+/** Sets string elements of a raw (tag-keyed) DICOM dataset. */
+function setRawValues(dict, values) {
+  for (const [tag, value] of Object.entries(values)) dict[tag].Value = [value];
+}
+
+/** Replaces a referenced SOP Instance UID anywhere in a raw dataset. */
+function replaceRawReferences(dict, [from, to]) {
+  for (const [tag, element] of Object.entries(dict)) {
+    if (element.vr === 'SQ') {
+      for (const item of element.Value ?? []) replaceRawReferences(item, [from, to]);
+    } else if (tag === '00081155' && element.Value?.[0] === from) {
+      element.Value = [to];
+    }
+  }
+}
+
+function writeReportCopy(copy) {
+  const { DicomMessage } = dcmjs.data;
+  const buffer = fs.readFileSync(REPORT_FIXTURE);
+  const directory = path.join(dicomDir, copy.description.replace(/\W+/g, '-'));
+  fs.mkdirSync(directory, { recursive: true });
+  for (let instance = 1; instance <= copy.instances; instance += 1) {
+    const dicomDict = DicomMessage.readFile(
+      buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
+    );
+    const sopInstanceUID = uid(`${copy.number}000${instance}`);
+    setRawValues(dicomDict.meta, { '00020003': sopInstanceUID });
+    setRawValues(dicomDict.dict, {
+      '00080018': sopInstanceUID,
+      '0020000E': uid(`${copy.number}00`),
+      '0008103E': copy.description,
+      '00200011': String(copy.number),
+      '00200013': String(instance),
+    });
+    if (copy.replaceReference) replaceRawReferences(dicomDict.dict, copy.replaceReference);
+    fs.writeFileSync(
+      path.join(directory, `${String(instance).padStart(3, '0')}.dcm`),
+      Buffer.from(dicomDict.write())
+    );
+  }
+}
+
 export function generateCdpFixtures() {
   fs.rmSync(fixturesDir, { recursive: true, force: true });
   for (const series of SERIES) {
@@ -143,6 +200,7 @@ export function generateCdpFixtures() {
   }
   fs.mkdirSync(path.join(dicomDir, 'Report'), { recursive: true });
   fs.copyFileSync(REPORT_FIXTURE, path.join(dicomDir, 'Report', '001.dcm'));
+  for (const copy of REPORT_COPIES) writeReportCopy(copy);
   execFileSync(
     process.execPath,
     [
