@@ -40,6 +40,12 @@ function fakeViewport() {
     render: () => {
       viewport.renders += 1;
     },
+    imageIndex: 0,
+    getImageIds: () => ['a', 'b', 'c'],
+    // jumpToSlice is not stubbed here, so image moves take this fallback.
+    setImageIdIndex: async (index) => {
+      viewport.imageIndex = index;
+    },
   };
   return viewport;
 }
@@ -106,11 +112,27 @@ test('Invert toggles the pane it names and tells the toolbar', async () => {
   assert.equal(invertEvents, 2);
 });
 
+test('setImageIndex moves the pane it names within its stack', async () => {
+  const { commands, viewports } = setup();
+  assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'secondary', imageIndex: 2 }), true);
+  assert.equal(viewports.secondary.imageIndex, 2);
+  assert.equal(viewports.primary.imageIndex, 0, 'the other pane is untouched');
+  for (const imageIndex of [3, -1, 1.5]) {
+    assert.equal(
+      await commands.execute('viewport.setImageIndex', { viewportId: 'secondary', imageIndex }),
+      false,
+      `index ${imageIndex}`
+    );
+  }
+  assert.equal(viewports.secondary.imageIndex, 2);
+});
+
 test('a pane without a viewport ignores view commands', async () => {
   const { commands } = setup();
   await commands.execute('viewport.reset', { viewportId: 'empty' });
   await commands.execute('viewport.rotate', { viewportId: 'empty', degrees: 90 });
   assert.equal(await commands.execute('viewport.toggleInvert', { viewportId: 'empty' }), false);
+  assert.equal(await commands.execute('viewport.setImageIndex', { viewportId: 'empty', imageIndex: 0 }), false);
 });
 
 test('a rotation must be whole quarter turns', async () => {
@@ -131,6 +153,7 @@ test('unregistering removes the view commands', () => {
     'viewport.flipHorizontal',
     'viewport.toggleInvert',
     'viewport.reset',
+    'viewport.setImageIndex',
   ]) {
     assert.equal(commands.has(name), false, name);
   }

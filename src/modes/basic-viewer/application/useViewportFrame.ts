@@ -8,9 +8,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { utilities as csCoreUtilities } from '@cornerstonejs/core';
 
 import { DEFAULT_CINE_FPS } from '@/constants/cine';
+import { imageIndexForFrame, showViewportImage } from '@/lib/viewer/imageNavigation';
 
 /**
  * Whether cine plays and at which rate. handleViewportFrameIndexChange
@@ -37,10 +37,9 @@ export function useCinePlayback(setCurrentFrameBatched: (frame: number) => void)
   return { fps, setFps, isPlaying, setIsPlaying, handleViewportFrameIndexChange };
 }
 
-type FrameViewport = {
+type FrameViewport = Parameters<typeof showViewportImage>[0] & {
   getImageIds?: () => string[];
   getCurrentImageIdIndex?: () => number;
-  setImageIdIndex: (index: number) => Promise<unknown>;
 };
 
 /**
@@ -75,33 +74,20 @@ export function useViewportFrameNavigation({
       if (!viewportEl || !viewportInstance) return false;
 
       const imageIds = viewportInstance.getImageIds?.() ?? [];
-      if (!Array.isArray(imageIds) || imageIds.length <= 1) return false;
-
-      const targetIndex = Math.min(
-        imageIds.length - 1,
-        Math.max(0, Math.round(Number(frameOneBased) || 1) - 1)
+      const targetIndex = imageIndexForFrame(
+        Array.isArray(imageIds) ? imageIds.length : 0,
+        frameOneBased
       );
+      if (targetIndex === null) return false;
 
       setCurrentFrame(targetIndex + 1);
+      if (await showViewportImage(viewportInstance, targetIndex)) return true;
 
-      try {
-        await csCoreUtilities.jumpToSlice(viewportEl, {
-          imageIndex: targetIndex,
-          debounceLoading: true,
-        });
-        return true;
-      } catch {
-        try {
-          await viewportInstance.setImageIdIndex(targetIndex);
-          return true;
-        } catch {
-          const currentIndex = viewportInstance.getCurrentImageIdIndex?.();
-          if (typeof currentIndex === 'number' && currentIndex >= 0) {
-            setCurrentFrame(currentIndex + 1);
-          }
-          return false;
-        }
+      const currentIndex = viewportInstance.getCurrentImageIdIndex?.();
+      if (typeof currentIndex === 'number' && currentIndex >= 0) {
+        setCurrentFrame(currentIndex + 1);
       }
+      return false;
     },
     [setCurrentFrame, viewportEl, viewportInstance]
   );

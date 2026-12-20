@@ -5,7 +5,6 @@ import {
   Enums as CoreEnums,
   type RenderingEngine,
   StackViewport,
-  utilities as csCoreUtilities,
 } from '@cornerstonejs/core';
 
 import { initCornerstone } from '@/lib/cornerstone';
@@ -15,6 +14,7 @@ import {
 } from '@/lib/cornerstone/renderer';
 import { useStackScrollWheel } from '@/hooks/useStackScrollWheel';
 import { createCancellingQueue } from '@/lib/utils/asyncQueues';
+import { imageIndexForFrame, showViewportImage } from '@/lib/viewer/imageNavigation';
 import { showPaneStack } from '@/lib/viewer/paneStack';
 import {
   mountStackViewport,
@@ -185,28 +185,11 @@ export function useSecondaryStackViewport({
 
   const onFrameChange = useCallback(
     async (frameOneBased: number) => {
-      if (!viewportEl || !viewport || imageIds.length <= 1) return false;
-      const targetIndex = Math.min(
-        imageIds.length - 1,
-        Math.max(0, Math.round(Number(frameOneBased) || 1) - 1)
-      );
+      const targetIndex = imageIndexForFrame(imageIds.length, frameOneBased);
+      if (!viewportEl || !viewport || targetIndex === null) return false;
 
       setCurrentFrame(targetIndex + 1);
-
-      try {
-        await csCoreUtilities.jumpToSlice(viewportEl, {
-          imageIndex: targetIndex,
-          debounceLoading: true,
-        });
-        return true;
-      } catch {
-        try {
-          await viewport.setImageIdIndex(targetIndex);
-          return true;
-        } catch {
-          return false;
-        }
-      }
+      return showViewportImage(viewport, targetIndex);
     },
     [imageIds.length, viewport, viewportEl]
   );

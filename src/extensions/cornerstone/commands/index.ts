@@ -16,10 +16,14 @@ export type CornerstoneCommandSchema = {
   /** Whether the pane is inverted afterwards; false without a viewport. */
   'viewport.toggleInvert': CommandSpec<{ viewportId: string }, boolean>;
   'viewport.reset': CommandSpec<{ viewportId: string }>;
-  'viewport.setImageIndex': CommandSpec<{
-    viewportId: string;
-    imageIndex: number;
-  }>;
+  /** Whether the pane moved: false without a viewport or for an index outside its stack. */
+  'viewport.setImageIndex': CommandSpec<
+    {
+      viewportId: string;
+      imageIndex: number;
+    },
+    boolean
+  >;
   'cine.toggle': CommandSpec<{ viewportId: string }>;
   'viewport.capture': CommandSpec<{ viewportId: string }, Blob | void>;
   'measurement.jumpTo': CommandSpec<{

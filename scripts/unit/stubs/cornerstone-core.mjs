@@ -29,3 +29,10 @@ export function getEnabledElementByViewportId() {
 }
 
 export class StackViewport {}
+
+// Tests replace jumpToSlice to stand in for Cornerstone's image loading.
+export const utilities = {
+  async jumpToSlice() {
+    throw new Error('jumpToSlice is not stubbed by this test.');
+  },
+};

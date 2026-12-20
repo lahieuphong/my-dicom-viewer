@@ -4,6 +4,7 @@ import {
 } from '@cornerstonejs/core';
 
 import type { CommandManager, Dispose } from '@/platform/core';
+import { showViewportImage } from '@/lib/viewer/imageNavigation';
 import {
   readViewportInvert,
   resetViewportView,
@@ -30,7 +31,8 @@ export function quarterTurns(degrees: number): number {
 
 /**
  * Registers the view commands every pane shares (rotate, flip, invert, Reset
- * View) on a viewer's command manager; the returned function unregisters them.
+ * View, image index) on a viewer's command manager; the returned function
+ * unregisters them.
  * A command for a pane without a viewport does nothing, and a viewport that
  * is mounting or unmounting may ignore it: the toolbar runs them best-effort.
  */
@@ -72,6 +74,12 @@ export function registerViewportCommands(
       }
     }),
     commands.register('viewport.reset', onViewport(resetViewportView)),
+    commands.register('viewport.setImageIndex', ({ viewportId, imageIndex }) => {
+      const viewport = getViewport(viewportId);
+      if (!viewport || !Number.isInteger(imageIndex) || imageIndex < 0) return false;
+      if (imageIndex >= viewport.getImageIds().length) return false;
+      return showViewportImage(viewport, imageIndex);
+    }),
   ];
   return () => {
     for (const dispose of unregister) dispose();
