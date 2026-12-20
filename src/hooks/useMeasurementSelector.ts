@@ -103,8 +103,9 @@ export default function useMeasurementSelector(opts: UseMeasurementSelectorOpts)
    *    several panes, so the image alone cannot tell which pane it was).
    * 2. The stack the primary pane shows: change its image (or keep it, when
    *    it is already shown).
-   * 3. Another stack: select its series; useRenderingEngine opens it at the
-   *    pending navigation's image. This hook never sets a stack.
+   * 3. Another stack: record the measured image as the pending navigation
+   *    and select the series; useRenderingEngine opens it there. This hook
+   *    never sets a stack, and only this path leaves a navigation pending.
    *
    * A measurement whose series has no images is left alone, as there is no
    * image to show it on. (The panel lists only measurements of a shown series
@@ -176,15 +177,6 @@ export default function useMeasurementSelector(opts: UseMeasurementSelectorOpts)
           selectedMeasurementUIDRef,
           annotationUID
         );
-      const clearPendingNavigation = (imageIndex: number) => {
-        const pending = pendingSeriesNavigationRef.current;
-        if (
-          pending?.seriesUID === targetSeriesUID &&
-          pending.imageIndex === imageIndex
-        ) {
-          pendingSeriesNavigationRef.current = null;
-        }
-      };
 
       // 1. The pane the measurement was drawn in.
       const selectInRecordedPane = async (): Promise<boolean> => {
@@ -273,7 +265,8 @@ export default function useMeasurementSelector(opts: UseMeasurementSelectorOpts)
           showTargetSeriesAndReport();
           commitSelection();
           if (isStale()) return true;
-          clearPendingNavigation(desiredIndex);
+          // The pane shows the measured image: nothing is left to open.
+          pendingSeriesNavigationRef.current = null;
           setCurrentFrame(desiredIndex + 1);
           safeRenderViewport(viewportId);
           return true;
@@ -285,6 +278,10 @@ export default function useMeasurementSelector(opts: UseMeasurementSelectorOpts)
       // 3. Another stack.
       const selectAcrossStacks = async (desiredIndex: number) => {
         if (isStale()) return;
+        pendingSeriesNavigationRef.current = {
+          seriesUID: targetSeriesUID,
+          imageIndex: desiredIndex,
+        };
         showTargetSeriesAndReport();
 
         let attached: boolean | null = false;
@@ -307,10 +304,6 @@ export default function useMeasurementSelector(opts: UseMeasurementSelectorOpts)
       if (await selectInRecordedPane()) return;
 
       const desiredIndex = resolveMeasurementImageIndex(m, imageIds, liveAnnotation);
-      pendingSeriesNavigationRef.current = {
-        seriesUID: targetSeriesUID,
-        imageIndex: desiredIndex,
-      };
       if (await selectInCurrentStack(desiredIndex)) return;
       await selectAcrossStacks(desiredIndex);
     } finally {
