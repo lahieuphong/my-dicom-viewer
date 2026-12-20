@@ -46,17 +46,15 @@ export {
   toolNameMap,
   useCine,
   useCalibrationLine,
-  useInvert,
   useStackPrefetch,
   useStackScrollWheel,
   useToolManager,
+  useViewportInvert,
 } from './tools';
 export type {
   ToolID,
   UseCalibrationLineOptions,
   UseCalibrationLineResult,
-  UseInvertOptions,
-  UseInvertResult,
 } from './tools';
 
 export {

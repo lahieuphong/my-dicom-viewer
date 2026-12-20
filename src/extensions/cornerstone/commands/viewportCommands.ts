@@ -5,9 +5,11 @@ import {
 
 import type { CommandManager, Dispose } from '@/platform/core';
 import {
+  readViewportInvert,
   resetViewportView,
   rotateViewportClockwise,
   toggleViewportFlipHorizontal,
+  toggleViewportInvert,
 } from '@/lib/viewer/viewportActions';
 
 import type { CornerstoneCommandSchema } from './index';
@@ -27,8 +29,8 @@ export function quarterTurns(degrees: number): number {
 }
 
 /**
- * Registers the view commands every pane shares (rotate, flip, Reset View)
- * on a viewer's command manager; the returned function unregisters them.
+ * Registers the view commands every pane shares (rotate, flip, invert, Reset
+ * View) on a viewer's command manager; the returned function unregisters them.
  * A command for a pane without a viewport does nothing, and a viewport that
  * is mounting or unmounting may ignore it: the toolbar runs them best-effort.
  */
@@ -56,6 +58,19 @@ export function registerViewportCommands(
       })(input);
     }),
     commands.register('viewport.flipHorizontal', onViewport(toggleViewportFlipHorizontal)),
+    commands.register('viewport.toggleInvert', ({ viewportId }) => {
+      const viewport = getViewport(viewportId);
+      if (!viewport) return false;
+      try {
+        return toggleViewportInvert(viewport);
+      } catch {
+        try {
+          return readViewportInvert(viewport);
+        } catch {
+          return false;
+        }
+      }
+    }),
     commands.register('viewport.reset', onViewport(resetViewportView)),
   ];
   return () => {

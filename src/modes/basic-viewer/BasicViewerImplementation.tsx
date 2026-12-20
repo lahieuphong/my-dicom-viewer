@@ -39,7 +39,6 @@ import { VIEWPORT_ID } from '@/constants/viewport';
 import { ViewerWorkspace, useViewerLayout } from '@/extensions/default';
 import {
   useImageReadiness,
-  useInvert,
   useMeasurementBridge,
   useMeasurementSelector,
   useMeasurements,
@@ -190,14 +189,9 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   });
 
 
-  // Reset View, Rotate and Flip run through the runtime's commands on
-  // whichever pane is active.
+  // The toolbar's view actions (Reset View, Rotate, Flip, Invert) run
+  // through the runtime's commands on whichever pane is active.
   const runtime = useBasicViewerRuntime();
-  const { isInverted, canInvert, toggleInvert } = useInvert({
-    viewportInstance,
-    stackKey: selectedSeries,
-    enabled: imageAvailable && !loadingStack,
-  });
   // useViewerLayout: quản lý grid + collapsed state cho sidebar & measurement panel
   const {
     gridCols,
@@ -507,9 +501,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       activeTool={activeTool}
       onSelectTool={handleSelectTool}
       viewportCommands={runtime?.commands ?? null}
-      isInverted={isInverted}
-      canInvert={canInvert}
-      onToggleInvert={toggleInvert}
       isPlaying={isPlaying}
       fps={fps}
       onPlayChange={setIsPlaying}

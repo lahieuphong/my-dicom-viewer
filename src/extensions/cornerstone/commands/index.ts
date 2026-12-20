@@ -13,6 +13,8 @@ export type CornerstoneCommandSchema = {
     degrees: number;
   }>;
   'viewport.flipHorizontal': CommandSpec<{ viewportId: string }>;
+  /** Whether the pane is inverted afterwards; false without a viewport. */
+  'viewport.toggleInvert': CommandSpec<{ viewportId: string }, boolean>;
   'viewport.reset': CommandSpec<{ viewportId: string }>;
   'viewport.setImageIndex': CommandSpec<{
     viewportId: string;

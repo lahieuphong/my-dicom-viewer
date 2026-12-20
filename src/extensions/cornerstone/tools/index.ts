@@ -12,7 +12,6 @@ export type {
   UseCalibrationLineOptions,
   UseCalibrationLineResult,
 } from '@/hooks/useCalibrationLine';
-export { useInvert } from '@/hooks/useInvert';
-export type { UseInvertOptions, UseInvertResult } from '@/hooks/useInvert';
 export { useStackPrefetch } from '@/hooks/useStackPrefetch';
 export { useStackScrollWheel } from '@/hooks/useStackScrollWheel';
+export { useViewportInvert } from '@/hooks/useViewportInvert';

@@ -5,7 +5,7 @@ import {
   quarterTurns,
   registerViewportCommands,
 } from '../../src/extensions/cornerstone/commands/viewportCommands.ts';
-import { VIEW_RESET_EVENT } from '../../src/lib/viewer/viewportActions.ts';
+import { VIEW_INVERT_EVENT, VIEW_RESET_EVENT } from '../../src/lib/viewer/viewportActions.ts';
 import { CommandManager } from '../../src/platform/core/services/command-manager.ts';
 
 // A stack viewport that records the presentation the view actions set. Its
@@ -17,6 +17,7 @@ function fakeViewport() {
     element,
     rotation: 0,
     flipHorizontal: false,
+    invert: false,
     renders: 0,
     resets: 0,
     getViewPresentation: () => ({ rotation: viewport.rotation }),
@@ -28,8 +29,13 @@ function fakeViewport() {
       if (flipHorizontal !== undefined) viewport.flipHorizontal = flipHorizontal;
     },
     resetCamera: () => {},
+    getProperties: () => ({ invert: viewport.invert }),
+    setProperties: ({ invert }) => {
+      if (invert !== undefined) viewport.invert = invert;
+    },
     resetProperties: () => {
       viewport.resets += 1;
+      viewport.invert = false;
     },
     render: () => {
       viewport.renders += 1;
@@ -64,6 +70,7 @@ test('Reset View restores the pane and tells what listens on its element', async
   const { secondary } = viewports;
   await commands.execute('viewport.rotate', { viewportId: 'secondary', degrees: 180 });
   await commands.execute('viewport.flipHorizontal', { viewportId: 'secondary' });
+  await commands.execute('viewport.toggleInvert', { viewportId: 'secondary' });
   let resetEvents = 0;
   secondary.element.addEventListener(VIEW_RESET_EVENT, () => {
     resetEvents += 1;
@@ -71,17 +78,39 @@ test('Reset View restores the pane and tells what listens on its element', async
 
   await commands.execute('viewport.reset', { viewportId: 'secondary' });
   assert.deepEqual(
-    { rotation: secondary.rotation, flipped: secondary.flipHorizontal, resets: secondary.resets },
-    { rotation: 0, flipped: false, resets: 1 }
+    {
+      rotation: secondary.rotation,
+      flipped: secondary.flipHorizontal,
+      inverted: secondary.invert,
+      resets: secondary.resets,
+    },
+    { rotation: 0, flipped: false, inverted: false, resets: 1 }
   );
   assert.equal(resetEvents, 1);
   assert.equal(secondary.element.dataset.viewerCameraModified, undefined, 'a reset view is fitted again');
+});
+
+test('Invert toggles the pane it names and tells the toolbar', async () => {
+  const { commands, viewports } = setup();
+  let invertEvents = 0;
+  viewports.secondary.element.addEventListener(VIEW_INVERT_EVENT, () => {
+    invertEvents += 1;
+  });
+
+  assert.equal(await commands.execute('viewport.toggleInvert', { viewportId: 'secondary' }), true);
+  assert.equal(viewports.secondary.invert, true);
+  assert.equal(viewports.primary.invert, false, 'the other pane is untouched');
+  assert.equal(invertEvents, 1);
+
+  assert.equal(await commands.execute('viewport.toggleInvert', { viewportId: 'secondary' }), false);
+  assert.equal(invertEvents, 2);
 });
 
 test('a pane without a viewport ignores view commands', async () => {
   const { commands } = setup();
   await commands.execute('viewport.reset', { viewportId: 'empty' });
   await commands.execute('viewport.rotate', { viewportId: 'empty', degrees: 90 });
+  assert.equal(await commands.execute('viewport.toggleInvert', { viewportId: 'empty' }), false);
 });
 
 test('a rotation must be whole quarter turns', async () => {
@@ -97,7 +126,12 @@ test('a rotation must be whole quarter turns', async () => {
 test('unregistering removes the view commands', () => {
   const { commands, unregister } = setup();
   unregister();
-  for (const name of ['viewport.rotate', 'viewport.flipHorizontal', 'viewport.reset']) {
+  for (const name of [
+    'viewport.rotate',
+    'viewport.flipHorizontal',
+    'viewport.toggleInvert',
+    'viewport.reset',
+  ]) {
     assert.equal(commands.has(name), false, name);
   }
 });

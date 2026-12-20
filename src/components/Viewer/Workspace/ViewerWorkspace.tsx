@@ -2,11 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps, CSSProperties, Dispatch, RefObject, SetStateAction } from 'react';
-import {
-  Enums as CoreEnums,
-  getEnabledElement,
-  type StackViewport,
-} from '@cornerstonejs/core';
+import { getEnabledElement, type StackViewport } from '@cornerstonejs/core';
 
 import { Loading } from '@/components/ui/loading';
 import { Button } from '@/components/ui/button';
@@ -23,12 +19,8 @@ import { useImageSliceSync } from '@/hooks/useImageSliceSync';
 import { useStackPrefetch } from '@/hooks/useStackPrefetch';
 import type { ToolID } from '@/hooks/useToolManager';
 import { useViewerPanelResize } from '@/hooks/useViewerPanelResize';
+import { useViewportInvert } from '@/hooks/useViewportInvert';
 import { cancelActiveAnnotationInteraction } from '@/lib/cornerstone/annotationInteraction';
-import {
-  readViewportInvert,
-  toggleViewportInvert,
-  VIEW_RESET_EVENT,
-} from '@/lib/viewer/viewportActions';
 import type { CommandManager } from '@/platform/core';
 
 import { MeasurementPanel } from '@/components/Viewer/Measurement';
@@ -99,11 +91,8 @@ type ViewerWorkspaceProps = {
   selectedMeasurementUID: string | null;
   activeTool: ToolID;
   onSelectTool: (tool: ToolID) => void;
-  /** The viewer's commands; Reset View, Rotate and Flip run on the active pane. */
+  /** The viewer's commands; the toolbar's view actions run on the active pane. */
   viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
-  isInverted: boolean;
-  canInvert: boolean;
-  onToggleInvert: () => void;
   isPlaying: boolean;
   fps: number;
   onPlayChange: (isPlaying: boolean) => void;
@@ -160,9 +149,6 @@ export default function ViewerWorkspace({
   activeTool,
   onSelectTool,
   viewportCommands,
-  isInverted,
-  canInvert,
-  onToggleInvert,
   isPlaying,
   fps,
   onPlayChange,
@@ -197,8 +183,6 @@ export default function ViewerWorkspace({
   const [viewportSeriesById, setViewportSeriesById] = useState<
     Record<string, string>
   >({ [VIEWPORT_ID]: selectedSeries });
-  const [activeSecondaryInverted, setActiveSecondaryInverted] =
-    useState(false);
 
   const handleActiveViewportChange = useCallback(
     (
@@ -279,39 +263,6 @@ export default function ViewerWorkspace({
     } catch {}
   }
 
-  useEffect(() => {
-    if (activeViewportId === VIEWPORT_ID) return;
-    const syncInvertState = () => {
-      try {
-        setActiveSecondaryInverted(
-          activeStackViewport ? readViewportInvert(activeStackViewport) : false
-        );
-      } catch {
-        setActiveSecondaryInverted(false);
-      }
-    };
-
-    syncInvertState();
-    if (!toolbarViewportEl) return;
-    toolbarViewportEl.addEventListener(
-      CoreEnums.Events.VIEWPORT_NEW_IMAGE_SET,
-      syncInvertState
-    );
-    toolbarViewportEl.addEventListener(VIEW_RESET_EVENT, syncInvertState);
-    return () => {
-      toolbarViewportEl.removeEventListener(
-        CoreEnums.Events.VIEWPORT_NEW_IMAGE_SET,
-        syncInvertState
-      );
-      toolbarViewportEl.removeEventListener(VIEW_RESET_EVENT, syncInvertState);
-    };
-  }, [
-    activeStackViewport,
-    activeViewportId,
-    activeViewportSeriesUID,
-    toolbarViewportEl,
-  ]);
-
   // View commands run on the active pane, or on the primary pane while the
   // active one has no viewport yet.
   const toolbarViewportId =
@@ -336,30 +287,19 @@ export default function ViewerWorkspace({
       .catch(reportToolbarCommandError);
   }, [toolbarViewportId, viewportCommands]);
 
-  // The primary pane keeps its invert hook because it owns the invert UI
-  // state of that pane.
   const toggleActiveInvert = useCallback(() => {
-    if (activeViewportId === VIEWPORT_ID || !activeStackViewport) {
-      onToggleInvert();
-      return;
-    }
-    try {
-      setActiveSecondaryInverted(toggleViewportInvert(activeStackViewport));
-    } catch {}
-  }, [activeStackViewport, activeViewportId, onToggleInvert]);
+    viewportCommands
+      ?.execute('viewport.toggleInvert', { viewportId: toolbarViewportId })
+      .catch(reportToolbarCommandError);
+  }, [toolbarViewportId, viewportCommands]);
 
-  const activeIsInverted =
-    activeViewportId === VIEWPORT_ID
-      ? isInverted
-      : activeSecondaryInverted;
-  const activeCanInvert =
-    activeViewportId === VIEWPORT_ID
-      ? canInvert
-      : Boolean(
-          activeViewportReady &&
-            activeStackViewport &&
-            !isSeriesToolbarReadOnly
-        );
+  // Invert is a display setting, so it stays available while an SR is open.
+  const activeCanInvert = Boolean(activeViewportReady && activeStackViewport);
+  const activeIsInverted = useViewportInvert({
+    viewport: activeStackViewport,
+    stackKey: activeViewportSeriesUID,
+    ready: activeCanInvert,
+  });
   const cineEnabled =
     cineOpen &&
     !loadingStack &&

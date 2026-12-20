@@ -23,6 +23,13 @@ import {
 export const VIEW_RESET_EVENT = 'viewer:view-reset';
 
 /**
+ * Dispatched on a viewport's element when Invert changed it. Cornerstone has
+ * no event for invert, and the toolbar shows the state of whichever pane is
+ * active, so it reads the viewport again on this event.
+ */
+export const VIEW_INVERT_EVENT = 'viewer:view-invert';
+
+/**
  * The default camera: no rotation or flip, image fitted and centred. Does not
  * render. A new stack needs this too: setStack resets flips, invert and VOI,
  * but a stack in the same orientation keeps the previous camera rotation.
@@ -129,5 +136,6 @@ export function readViewportInvert(viewport: StackViewport) {
 export function toggleViewportInvert(viewport: StackViewport) {
   viewport.setProperties({ invert: !readViewportInvert(viewport) });
   viewport.render();
+  viewport.element?.dispatchEvent(new CustomEvent(VIEW_INVERT_EVENT));
   return readViewportInvert(viewport);
 }
