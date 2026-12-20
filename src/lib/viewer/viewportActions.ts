@@ -3,7 +3,10 @@
 import type { StackViewport } from '@cornerstonejs/core';
 
 import { measureImageFill } from '@/lib/viewer/imageFill';
-import { clearViewportCameraUserModified } from '@/lib/viewer/viewportCameraInteraction';
+import {
+  clearViewportCameraUserModified,
+  isViewportCameraUserModified,
+} from '@/lib/viewer/viewportCameraInteraction';
 
 /**
  * Toolbar view actions for one stack viewport. The primary pane and every
@@ -82,12 +85,20 @@ export function fitViewportKeepingOrientation(viewport: StackViewport) {
   }
 }
 
+/**
+ * Turns the image 90 degrees clockwise. A fitted view is fitted again, as a
+ * layout change would: rotating keeps the zoom, so a non-square image would
+ * otherwise overflow its pane. A deliberate pan/zoom is kept.
+ */
 export function rotateViewportClockwise(viewport: StackViewport) {
   const presentation = viewport.getViewPresentation();
   viewport.setViewPresentation({
     ...presentation,
     rotation: ((presentation.rotation ?? 0) + 90) % 360,
   });
+  if (!isViewportCameraUserModified(viewport.element as HTMLElement | null)) {
+    fitViewportKeepingOrientation(viewport);
+  }
   viewport.render();
 }
 
