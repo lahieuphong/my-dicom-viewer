@@ -130,9 +130,11 @@ SR cho mỗi instance id `<series>:<SOP Instance UID>` và nhãn kèm instance
 number. Id này chỉ là khóa của danh sách SR và của `reportSeriesUID` trên
 measurement, không được tra như series thật. SR không mở được (không tải
 được, không phải TID 1500, thuộc study khác, hoặc không series ảnh nào chứa đủ
-ảnh nó tham chiếu) bị bỏ khỏi danh sách: `useSrExport` gọi
-`onStudyReportSkipped`, và mode hiện toast cảnh báo kèm lý do
-(`notifyStudyReportSkipped`).
+ảnh nó tham chiếu) bị bỏ khỏi danh sách. Khi mọi SR của study đã tải xong,
+`useSrExport` gọi `onStudyReportsSkipped` một lần với các SR bị bỏ, và mode hiện
+một toast cảnh báo nêu tên chúng cùng lý do, mỗi lý do một lần
+(`notifyStudyReportsSkipped`, nội dung từ hàm thuần
+`describeSkippedStudyReports`, có unit test).
 
 ### `@/modes/basic-viewer`
 
@@ -140,9 +142,13 @@ Mode xuất `BasicViewer`, `basicViewerMode` và runtime factory. Mỗi viewer
 mount tạo một runtime riêng (`useBasicViewerRuntime`), dispose khi unmount;
 `createBasicViewerRuntime` đăng ký static data source, stack SOP handler và các
 lệnh viewport của Cornerstone extension (`registerViewportCommands`: Rotate,
-Flip, Invert, Reset View cho pane theo `viewportId`, có unit test). Toolbar chạy
-các lệnh đó qua `runtime.commands` trên pane đang active, nên pane chính và pane
-phụ đi cùng một đường. Trạng thái Invert trên toolbar là của pane đang active,
+Flip, Invert, Reset View và `viewport.setImageIndex` cho pane theo
+`viewportId`, có unit test). Toolbar chạy bốn lệnh đầu qua `runtime.commands`
+trên pane đang active, nên pane chính và pane phụ đi cùng một đường. Thanh cuộn
+của mọi pane chuyển ảnh qua cùng một hàm (`lib/viewer/imageNavigation`:
+`jumpToSlice`, dự phòng `setImageIdIndex`), hàm mà `viewport.setImageIndex`
+cũng dùng; thanh cuộn vẫn gọi hàm trực tiếp vì frame hiện tại của pane còn nằm
+trong hook của pane. Trạng thái Invert trên toolbar là của pane đang active,
 đọc từ viewport (`useViewportInvert`) thay vì giữ riêng cho từng loại pane.
 Invert vẫn dùng được khi đang mở SR, như định nghĩa menu (`disabledForSR:
 false`); trước đây pane phụ khóa nó. Next.js viewer
@@ -246,6 +252,9 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 - Harness chặn download trong browser context của nó (tạo SR sẽ tải file
   xuống), nên regression không ghi file vào thư mục download của người dùng.
   Card measurement có `aria-pressed` khi đang được chọn.
+- Preflight của harness thử lại tối đa ba lần khi viewer chưa trả lời trong
+  15 s (`next dev` đang compile hoặc máy đang bận), thay vì fail regression;
+  viewer trả lỗi HTTP thì vẫn fail ngay.
 - Cornerstone tools coi lần nhả chuột trong vòng 200 ms sau khi nhấn là click
   (`MOUSE_CLICK`), không phải `MOUSE_UP`. `page.drag` của harness nhanh hơn thế;
   bước nào cần `MOUSE_UP` (pane chính chỉ nhớ Window/Level khi nhả chuột) phải
@@ -256,8 +265,9 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   frame of reference và một SR đo Length trên ảnh 1 và 4 của Frame A
   (`scripts/fixtures/cdp-fixture-report.dcm`, do chính viewer export một lần
   rồi đặt nhãn; nó tham chiếu ảnh bằng UID cố định của generator). Generator
-  còn chép SR đó thành một series hai instance và một SR tham chiếu ảnh không
-  có trong study (để kiểm tra toast cảnh báo). Tất cả ghi vào
+  còn chép SR đó thành một series hai instance, một SR tham chiếu ảnh không có
+  trong study và một SR dùng template khác TID 1500 (hai SR này để kiểm tra
+  toast cảnh báo gộp). Tất cả ghi vào
   `public/cdp-fixtures/` (gitignored) kèm manifest
   riêng do `generate-dicom-manifest.mjs --input --output` tạo. Server chỉ thêm
   study này khi `DICOM_FIXTURE_MANIFEST` trỏ tới manifest đó; runner đặt biến
@@ -387,9 +397,10 @@ Còn lại:
   `showPaneStack`, nhưng mỗi hook vẫn tự giữ state của pane (loading, lỗi,
   frame hiện tại, stack đã gắn). Cần gom chúng sau một service.
 - Phase 1: runtime đã được dùng cho các thao tác xem của toolbar (Rotate,
-  Flip, Invert, Reset View). Cine, chọn tool và các lệnh còn lại của schema
-  (`viewport.setImageIndex`, `measurement.jumpTo`, `viewport.capture`) chưa đi
-  qua command; display set và measurement service của runtime chưa có consumer.
+  Flip, Invert, Reset View). `viewport.setImageIndex` đã có handler nhưng chưa
+  có UI nào gọi. Cine, chọn tool, `measurement.jumpTo` và `viewport.capture`
+  chưa đi qua command; display set và measurement service của runtime chưa có
+  consumer.
 - Phase 3–4: `BasicViewerImplementation.tsx` (522 dòng) còn giữ hàng đợi chọn
   measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
   dòng) vẫn là một hook. Nếu đường stack đang hiện bỏ qua ảnh đã hiện, đường

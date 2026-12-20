@@ -55,8 +55,8 @@ the first image does not appear, so that dev-server race cannot fail the
 first regression.
 
 Three regressions need data the demo study set lacks (a non-square series,
-two series in different frames of reference, SRs already in the study,
-including a series of two and one the viewer cannot show).
+two series in different frames of reference, and SRs already in the study:
+one report, a series of two reports, and two reports the viewer cannot show).
 The runner writes a synthetic study for them to the gitignored `public/cdp-fixtures/` and starts its
 `next dev` with `DICOM_FIXTURE_MANIFEST` pointing at it; a reused viewer
 started without that variable skips them.
