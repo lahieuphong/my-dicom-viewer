@@ -54,9 +54,9 @@ The runner loads the viewer once before the regressions and reloads it if
 the first image does not appear, so that dev-server race cannot fail the
 first regression.
 
-Two regressions need images the demo data lacks (a non-square series, two
-series in different frames of reference). The runner writes a synthetic
-study for them to the gitignored `public/cdp-fixtures/` and starts its
+Three regressions need data the demo study set lacks (a non-square series,
+two series in different frames of reference, an SR already in the study).
+The runner writes a synthetic study for them to the gitignored `public/cdp-fixtures/` and starts its
 `next dev` with `DICOM_FIXTURE_MANIFEST` pointing at it; a reused viewer
 started without that variable skips them.
 

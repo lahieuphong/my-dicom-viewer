@@ -118,6 +118,16 @@ public root này.
 runtime facade và SR UI. SR về đích sử dụng canonical measurements thay vì đọc
 Cornerstone global annotation state trực tiếp.
 
+SR có sẵn trong study (series modality `SR`, TID 1500) được liệt kê và mở như
+SR tạo trong phiên: `useSeriesLoader` trả thêm các series SR và SOP Instance
+UID của từng ảnh; `useSrExport` đọc mỗi SR một lần cho mỗi study
+(`runtime/studyReports`), tìm series ảnh chứa mọi ảnh SR tham chiếu (hàm thuần
+`findReportSource`, có unit test), load các ảnh đó trước (hydration đổi tọa độ
+SR qua metadata của ảnh, mà static data source chỉ có khi ảnh đã load), rồi
+đăng ký qua cùng đường với SR tạo trong phiên. SR không đọc được, không phải
+TID 1500, thuộc study khác hoặc tham chiếu nhiều series bị bỏ qua kèm cảnh
+báo trong console.
+
 ### `@/modes/basic-viewer`
 
 Mode xuất `BasicViewer`, `basicViewerMode` và runtime factory. Next.js viewer
@@ -223,13 +233,17 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   Card measurement có `aria-pressed` khi đang được chọn.
 - Dữ liệu mẫu toàn ảnh vuông và mọi cặp series cùng frame of reference, nên
   runner tự tạo một study MR tổng hợp trước khi chạy
-  (`scripts/generate-cdp-fixtures.mjs`): series 512×256 và hai series khác
-  frame of reference, ghi vào `public/cdp-fixtures/` (gitignored) kèm manifest
+  (`scripts/generate-cdp-fixtures.mjs`): series 512×256, hai series khác
+  frame of reference và một SR đo Length trên ảnh 1 và 4 của Frame A
+  (`scripts/fixtures/cdp-fixture-report.dcm`, do chính viewer export một lần
+  rồi đặt nhãn; nó tham chiếu ảnh bằng UID cố định của generator), ghi vào
+  `public/cdp-fixtures/` (gitignored) kèm manifest
   riêng do `generate-dicom-manifest.mjs --input --output` tạo. Server chỉ thêm
   study này khi `DICOM_FIXTURE_MANIFEST` trỏ tới manifest đó; runner đặt biến
   này cho `next dev` nó tự bật, nên dữ liệu demo, production và `yarn dev`
   không đổi. Khi dùng lại một viewer không có study này, runner bỏ qua các
-  regression cần nó (`rotated-fit`, `slice-sync-frames`) và in lý do.
+  regression cần nó (`rotated-fit`, `slice-sync-frames`, `sr-study-report`) và
+  in lý do.
 
 ## Tiến độ
 
@@ -311,7 +325,8 @@ selection gốc chỉ theo annotation đang hiện) và `useMeasurementRemoval` 
 xóa, logic nằm trong hàm thuần `removeMeasurement`). Thêm vào đó là
 `useStudyMeta` (metadata của study), `useMeasurementList` (danh sách measurement
 giữ từ snapshot của `useMeasurements`, giữ nguyên mảng cũ khi không có gì đổi),
-`useStructuredReports` (các SR tạo trong phiên và SR đang mở),
+`useStructuredReports` (các SR tạo trong phiên hoặc có sẵn trong study và SR
+đang mở),
 `useCinePlayback` và `useViewportFrameNavigation` (cine, frame theo viewport và
 handler đổi frame), `useWorkspaceSeries` (series của pane đang active và các
 series đang hiện). `safeRenderViewport` dùng hàm thuần `renderViewportIfAlive`
