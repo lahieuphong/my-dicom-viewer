@@ -13,6 +13,12 @@ import areViewportsCoplanar from '@cornerstonejs/tools/synchronizers/callbacks/a
 import { mat4, vec3 } from 'gl-matrix';
 
 import { findClosestImageIndex } from './closestImage';
+import {
+  createCrossFrameRegistry,
+  stackIdentity,
+  type Offset3,
+  type RegistryPane,
+} from './crossFrameRegistry';
 import { getRegisteredImagePosition } from './imagePositions';
 
 const IMAGE_SLICE_SYNC_ID_PREFIX = 'viewer-image-slice-sync';
@@ -20,6 +26,8 @@ const IMAGE_SLICE_SYNC_ID_PREFIX = 'viewer-image-slice-sync';
 let requestedEnabled = false;
 const managedSynchronizerIds = new Set<string>();
 const managedViewportElements = new Map<string, HTMLElement>();
+const crossFrameRegistry = createCrossFrameRegistry();
+const SAME_POSITION: Offset3 = [0, 0, 0];
 
 type ViewportInfo = CoreTypes.IViewportId;
 type SynchronizableViewport = {
@@ -64,6 +72,44 @@ function getImagePosition(imageId: string | undefined): vec3 | null {
     : null;
 }
 
+function registryPane(
+  info: ViewportInfo,
+  viewport: CoreTypes.IStackViewport
+): RegistryPane {
+  return {
+    key: viewportKey(info),
+    stack: stackIdentity(viewport.getImageIds()),
+    position: getImagePosition(viewport.getCurrentImageId()),
+  };
+}
+
+/**
+ * The patient-space offset from the source pane's slice to the slice the
+ * target pane should show. Panes in one frame of reference share coordinates.
+ * Across frames, Cornerstone 3.33's calculateViewportsSpatialRegistration
+ * looks up imagePlaneModule by slice index instead of image ID, never finds
+ * it and leaves such panes unsynchronized; the registry instead pairs the
+ * slices both panes show (see refreshImageSliceSync for when). Null while a
+ * frame of reference is unknown because the image's metadata has not loaded.
+ */
+function targetOffset(
+  sourceInfo: ViewportInfo,
+  source: CoreTypes.IStackViewport,
+  targetInfo: ViewportInfo,
+  target: CoreTypes.IStackViewport,
+  useInitialPosition = true
+): Offset3 | null {
+  const sourceFrame = source.getFrameOfReferenceUID();
+  const targetFrame = target.getFrameOfReferenceUID();
+  const sameFrame = sourceFrame === targetFrame;
+  if (sameFrame && useInitialPosition) return SAME_POSITION;
+  if (!sameFrame && (!sourceFrame || !targetFrame)) return null;
+  return crossFrameRegistry.offset(
+    registryPane(sourceInfo, source),
+    registryPane(targetInfo, target)
+  );
+}
+
 /**
  * Mirrors imageSliceSyncCallback from @cornerstonejs/tools 3.33 for the
  * stack viewports of this viewer. Cornerstone's version reads the
@@ -71,7 +117,8 @@ function getImagePosition(imageId: string | undefined): vec3 | null {
  * static wadouri data source has that metadata only for images already
  * loaded, so a pane showing another series never moved. Positions here come
  * from loaded metadata or, before loading, from the data source's instance
- * geometry, and images without any position are skipped.
+ * geometry, and images without any position are skipped. A registration
+ * added to Cornerstone's spatialRegistrationMetadataProvider still wins.
  */
 async function viewerImageSliceSyncCallback(
   synchronizer: Synchronizer,
@@ -96,27 +143,25 @@ async function viewerImageSliceSyncCallback(
   const sourcePosition = getImagePosition(source.getCurrentImageId());
   if (!sourcePosition || !areViewportsCoplanar(source, target)) return;
 
-  const getRegistration = () =>
-    coreUtilities.spatialRegistrationMetadataProvider.get(
-      'spatialRegistrationModule',
-      targetInfo.viewportId,
-      sourceInfo.viewportId
-    ) as mat4 | undefined;
-  let registration = getRegistration();
-  if (!registration) {
-    if (
-      source.getFrameOfReferenceUID() === target.getFrameOfReferenceUID() &&
+  const registration = coreUtilities.spatialRegistrationMetadataProvider.get(
+    'spatialRegistrationModule',
+    targetInfo.viewportId,
+    sourceInfo.viewportId
+  ) as mat4 | undefined;
+  let targetPoint: vec3;
+  if (registration) {
+    targetPoint = vec3.transformMat4(vec3.create(), sourcePosition, registration);
+  } else {
+    const offset = targetOffset(
+      sourceInfo,
+      source,
+      targetInfo,
+      target,
       options?.useInitialPosition !== false
-    ) {
-      registration = mat4.identity(mat4.create());
-    } else {
-      coreUtilities.calculateViewportsSpatialRegistration(source, target);
-      registration = getRegistration();
-    }
-    if (!registration) return;
+    );
+    if (!offset) return;
+    targetPoint = vec3.add(vec3.create(), sourcePosition, offset);
   }
-
-  const targetPoint = vec3.transformMat4(vec3.create(), sourcePosition, registration);
   const closestIndex = findClosestImageIndex(
     target.getImageIds().map(getImagePosition),
     targetPoint
@@ -209,6 +254,29 @@ function reconcileSynchronizer(
 }
 
 /**
+ * Pairs the slices that panes in different frames of reference show now. Run
+ * when sync starts and whenever a pane gets another stack, so the first scroll
+ * already carries the other pane along by the same distance.
+ */
+function registerCrossFrameOffsets(
+  renderingEngine: CoreTypes.IRenderingEngine,
+  viewports: SynchronizableViewport[]
+): void {
+  viewports.forEach((first, index) => {
+    for (const second of viewports.slice(index + 1)) {
+      try {
+        targetOffset(
+          first.info,
+          renderingEngine.getViewport(first.info.viewportId) as CoreTypes.IStackViewport,
+          second.info,
+          renderingEngine.getViewport(second.info.viewportId) as CoreTypes.IStackViewport
+        );
+      } catch {}
+    }
+  });
+}
+
+/**
  * Reconciles the native Cornerstone synchronizers with every loaded stack or
  * volume-slice viewport. A synchronizer is kept per rendering engine because
  * Cornerstone's image-slice callback resolves source and target viewports from
@@ -245,6 +313,9 @@ export function refreshImageSliceSync(): ImageSliceSyncSnapshot {
     activeSynchronizerIds.add(synchronizerId);
     reconcileSynchronizer(synchronizer, desiredViewports);
     synchronizer.setEnabled(requestedEnabled && hasPeerViewport);
+    if (requestedEnabled && hasPeerViewport) {
+      registerCrossFrameOffsets(renderingEngine, desiredViewports);
+    }
   }
 
   for (const synchronizerId of managedSynchronizerIds) {
@@ -254,7 +325,10 @@ export function refreshImageSliceSync(): ImageSliceSyncSnapshot {
     } catch {}
   }
 
-  if (!canSynchronize) requestedEnabled = false;
+  if (!canSynchronize) {
+    requestedEnabled = false;
+    crossFrameRegistry.clear();
+  }
 
   return {
     enabled: requestedEnabled && canSynchronize,
@@ -267,5 +341,7 @@ export function setImageSliceSyncEnabled(
   enabled: boolean
 ): ImageSliceSyncSnapshot {
   requestedEnabled = enabled;
+  // Turning sync on pairs the slices shown at that moment again.
+  crossFrameRegistry.clear();
   return refreshImageSliceSync();
 }

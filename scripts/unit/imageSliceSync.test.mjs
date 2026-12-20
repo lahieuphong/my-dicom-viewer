@@ -3,6 +3,10 @@ import { test } from 'node:test';
 
 import { findClosestImageIndex } from '../../src/lib/cornerstone/imageSliceSync/closestImage.ts';
 import {
+  createCrossFrameRegistry,
+  stackIdentity,
+} from '../../src/lib/cornerstone/imageSliceSync/crossFrameRegistry.ts';
+import {
   getRegisteredImagePosition,
   registerImagePositions,
 } from '../../src/lib/cornerstone/imageSliceSync/imagePositions.ts';
@@ -44,4 +48,35 @@ test('only finite three-component positions are registered', () => {
   for (const imageId of ['image:c', 'image:d', 'image:e', '', 'image:unknown']) {
     assert.equal(getRegisteredImagePosition(imageId), null, JSON.stringify(imageId));
   }
+});
+
+test('panes in different frames keep the offset between the slices they showed first', () => {
+  const registry = createCrossFrameRegistry();
+  const stackA = stackIdentity(['a1', 'a2', 'a3']);
+  const stackB = stackIdentity(['b1', 'b2']);
+  const paneA = (position, stack = stackA) => ({ key: 'engine:A', stack, position });
+  const paneB = (position, stack = stackB) => ({ key: 'engine:B', stack, position });
+
+  // The first request pairs the shown slices: B is 100 mm above and 5 mm right of A.
+  assert.deepEqual(registry.offset(paneA([0, 0, 10]), paneB([5, 0, 110])), [5, 0, 100]);
+  // Later positions do not change it, and the other direction is its inverse.
+  assert.deepEqual(registry.offset(paneA([0, 0, 40]), paneB([5, 0, 110])), [5, 0, 100]);
+  assert.deepEqual(registry.offset(paneB([5, 0, 140]), paneA([0, 0, 40])), [-5, -0, -100]);
+
+  // Another stack in pane B pairs the slices shown then.
+  const otherStack = stackIdentity(['c1', 'c2']);
+  assert.deepEqual(registry.offset(paneA([0, 0, 40]), paneB([0, 0, 0], otherStack)), [0, 0, -40]);
+
+  // Without a position nothing is registered; clear drops every pair.
+  registry.clear();
+  assert.equal(registry.offset(paneA(null), paneB([0, 0, 0])), null);
+  assert.equal(registry.offset(paneA([0, 0, 1]), paneB([0, 0, Number.NaN])), null);
+  assert.deepEqual(registry.offset(paneA([0, 0, 1]), paneB([0, 0, 3])), [0, 0, 2]);
+});
+
+test('the stack identity changes with the series a pane shows', () => {
+  assert.equal(stackIdentity(['x', 'y', 'z']), stackIdentity(['x', 'other', 'z']));
+  assert.notEqual(stackIdentity(['x', 'y', 'z']), stackIdentity(['x', 'y']));
+  assert.notEqual(stackIdentity(['x', 'y']), stackIdentity(['w', 'y']));
+  assert.equal(stackIdentity([]), '0::');
 });
