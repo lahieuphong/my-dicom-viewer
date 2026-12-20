@@ -4,7 +4,17 @@ export {
 } from './manifest';
 export type { DicomSrExtensionManifest } from './manifest';
 
-export { buildStructuredReport, useSrExport } from './runtime';
-export type { CreateSRRequest, SRMeasurement, StudyReportSeries } from './runtime';
+export {
+  buildStructuredReport,
+  listStudyReports,
+  studyReportFailure,
+  useSrExport,
+} from './runtime';
+export type {
+  CreateSRRequest,
+  SRMeasurement,
+  StudyReport,
+  StudyReportFailure,
+} from './runtime';
 
 export { SrNameDialog } from './ui';

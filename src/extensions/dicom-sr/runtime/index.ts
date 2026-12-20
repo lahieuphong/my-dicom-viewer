@@ -6,4 +6,9 @@ export type {
 } from './generator';
 
 export { useSrExport } from './useSrExport';
-export type { StudyReportSeries } from './studyReports';
+export {
+  listStudyReports,
+  type StudyReport,
+  type StudyReportSeriesSource,
+} from './reportSource';
+export { studyReportFailure, type StudyReportFailure } from './studyReports';

@@ -11,6 +11,7 @@ import {
 
 import {
   listPanelMeasurements,
+  notifyStudyReportSkipped,
   resolveSeriesFromImageId as resolveSeriesUIDFromImageId,
   selectDefaultSeriesUID,
   useBatchedFrameState,
@@ -110,7 +111,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   const {
     seriesMap,
-    reportSeries,
+    studyReports,
     selectedSeries,
     setSelectedSeries,
     loadingSeries,
@@ -318,7 +319,8 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     mergedSeriesMap,
     setAllMeasurements,
     refreshMeasurements,
-    reportSeries,
+    studyReports,
+    onStudyReportSkipped: notifyStudyReportSkipped,
     setLoadedSrList,
     studyUID,
     trackedSeriesUID,

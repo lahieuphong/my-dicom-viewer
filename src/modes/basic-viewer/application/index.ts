@@ -31,6 +31,9 @@ export { removeMeasurement } from './measurementRemoval';
 export type { MeasurementRemovalSteps } from './measurementRemoval';
 export { useStudyMeta } from './useStudyMeta';
 export { useMeasurementList } from './useMeasurementList';
-export { useStructuredReports } from './useStructuredReports';
+export {
+  notifyStudyReportSkipped,
+  useStructuredReports,
+} from './useStructuredReports';
 export { useCinePlayback, useViewportFrameNavigation } from './useViewportFrame';
 export { useWorkspaceSeries } from './useWorkspaceSeries';

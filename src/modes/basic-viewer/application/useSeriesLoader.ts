@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { registerImagePositions } from '@/extensions/cornerstone';
-import type { StudyReportSeries } from '@/extensions/dicom-sr';
+import { listStudyReports, type StudyReport } from '@/extensions/dicom-sr';
 import {
   fetchSeries,
 } from '@/extensions/static-dicom-data-source';
@@ -28,26 +28,33 @@ function instanceUrlPath(instance: unknown): string {
   return url ?? filename ?? '';
 }
 
-/** The SR series of a study, with the URLs their files are fetched from. */
-function listReportSeries(
-  studyInstanceUID: string,
-  allSeries: Series[]
-): StudyReportSeries[] {
-  return allSeries.filter(isReportSeries).map((series) => {
-    const instances = (series as any).instances;
-    const urls = (Array.isArray(instances) ? instances : [])
-      .map((instance) =>
-        resolveDicomImageId(instanceUrlPath(instance), window.location.origin)
-      )
-      .filter((imageId) => /^wadouri:https?:/i.test(imageId))
-      .map((imageId) => imageId.slice('wadouri:'.length));
-    return {
-      studyInstanceUID,
-      seriesInstanceUID: series.seriesInstanceUID,
-      seriesDescription: String(series.seriesDescription ?? ''),
-      urls,
-    };
-  });
+/** The SR files of a study, with the URLs they are fetched from. */
+function listReportFiles(studyInstanceUID: string, allSeries: Series[]): StudyReport[] {
+  return listStudyReports(
+    studyInstanceUID,
+    allSeries.filter(isReportSeries).map((series) => {
+      const instances = (series as any).instances;
+      return {
+        seriesInstanceUID: series.seriesInstanceUID,
+        seriesDescription: String(series.seriesDescription ?? ''),
+        instances: (Array.isArray(instances) ? instances : []).flatMap((instance) => {
+          const imageId = resolveDicomImageId(instanceUrlPath(instance), window.location.origin);
+          if (!/^wadouri:https?:/i.test(imageId)) return [];
+          const { sopInstanceUID, instanceNumber } = (instance ?? {}) as {
+            sopInstanceUID?: string;
+            instanceNumber?: number | null;
+          };
+          return [
+            {
+              sopInstanceUID: String(sopInstanceUID ?? ''),
+              instanceNumber,
+              url: imageId.slice('wadouri:'.length),
+            },
+          ];
+        }),
+      };
+    })
+  );
 }
 
 function getSeriesNumber(entry: SeriesMapEntry): number {
@@ -79,7 +86,7 @@ export function selectDefaultSeriesUID(
 
 export function useSeriesLoader(studyUID: string) {
   const [seriesMap, setSeriesMap] = useState<Record<string, SeriesMapEntry>>({});
-  const [reportSeries, setReportSeries] = useState<StudyReportSeries[]>([]);
+  const [studyReports, setStudyReports] = useState<StudyReport[]>([]);
   const [selectedSeries, setSelectedSeries] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +98,7 @@ export function useSeriesLoader(studyUID: string) {
     setLoading(true);
     setError(null);
     setSeriesMap({});
-    setReportSeries([]);
+    setStudyReports([]);
     setSelectedSeries('');
 
     const loadSeries = async () => {
@@ -171,7 +178,7 @@ export function useSeriesLoader(studyUID: string) {
 
         if (!cancelled) {
           setSeriesMap(map);
-          setReportSeries(listReportSeries(studyUID, allSeries));
+          setStudyReports(listReportFiles(studyUID, allSeries));
           setSelectedSeries(selectDefaultSeriesUID(map));
         }
       } catch (error) {
@@ -198,7 +205,7 @@ export function useSeriesLoader(studyUID: string) {
 
   return {
     seriesMap,
-    reportSeries,
+    studyReports,
     selectedSeries,
     setSelectedSeries,
     loadingSeries: loading,
