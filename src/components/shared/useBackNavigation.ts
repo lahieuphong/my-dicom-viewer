@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 
 // Going back alone can take a tenth of a second. The overlay shows this long
 // before it starts, so the spinner reads as a transition, not a flicker.
-const MIN_OVERLAY_MS = 500;
+const MIN_OVERLAY_MS = 300;
 // history.back() fires popstate almost at once when there is an entry to go
 // back to; without one it does nothing.
 const NO_HISTORY_TIMEOUT_MS = 1000;
