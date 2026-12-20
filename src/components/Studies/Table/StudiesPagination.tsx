@@ -32,8 +32,7 @@ type StudiesPaginationProps = {
   onPageSizeChange: (pageSize: number) => void;
 };
 
-// The filter inputs' border and background, so the bar reads as part of the
-// table above it.
+// The filter inputs' border and background, so the controls match the table.
 const pageButtonClass =
   'size-8 border border-border bg-background text-foreground shadow-none tabular-nums hover:bg-muted hover:text-foreground dark:border-border dark:bg-background dark:hover:bg-muted disabled:opacity-40';
 const currentPageButtonClass =
@@ -82,7 +81,8 @@ export default function StudiesPagination({
   const isLastPage = page >= pageCount;
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm md:flex-row md:justify-between md:px-4">
+    // No frame of its own: the controls line up with the table's edges.
+    <div className="flex flex-col items-center gap-3 py-1 text-sm md:flex-row md:justify-between">
       <p className="text-muted-foreground" aria-live="polite">
         Hiển thị{' '}
         <span className="font-semibold text-foreground tabular-nums">
