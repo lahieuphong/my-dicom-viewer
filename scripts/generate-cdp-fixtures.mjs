@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 // Writes the synthetic study the CDP regressions need beyond the demo data:
 //
-//   Wide 512x256       a non-square MR series (fit of a rotated image)
-//   Frame A / Frame B  two MR series in different frames of reference
-//                      (Image Slice Sync across frames)
+//   Wide 512x256        a non-square MR series (fit of a rotated image)
+//   Frame A / Frame B   two MR series in different frames of reference
+//                       (Image Slice Sync across frames)
+//   CDP fixture report  a measurement SR (TID 1500) already in the study,
+//                       with a Length on Frame A images 1 and 4
+//
+// The SR (scripts/fixtures/cdp-fixture-report.dcm) was exported once by the
+// viewer itself (the sr-workflow steps run on this study), then labelled.
+// It refers to Frame A by the fixed UIDs below: export it again if they change.
 //
 // Files go to public/cdp-fixtures/ (gitignored) with their own manifest; the
 // app reads that manifest only when DICOM_FIXTURE_MANIFEST names it, which
@@ -26,6 +32,7 @@ export const FIXTURE_STUDY_UID = '2.25.81726354017263540172635401726354';
 const MR_IMAGE_STORAGE = '1.2.840.10008.5.1.4.1.1.4';
 const EXPLICIT_VR_LITTLE_ENDIAN = '1.2.840.10008.1.2.1';
 const uid = (suffix) => `2.25.8172635401726354017263540${suffix}`;
+const REPORT_FIXTURE = path.join(projectRoot, 'scripts', 'fixtures', 'cdp-fixture-report.dcm');
 
 const SERIES = [
   {
@@ -134,6 +141,8 @@ export function generateCdpFixtures() {
   for (const series of SERIES) {
     for (let slice = 0; slice < series.slices; slice += 1) writeInstance(series, slice);
   }
+  fs.mkdirSync(path.join(dicomDir, 'Report'), { recursive: true });
+  fs.copyFileSync(REPORT_FIXTURE, path.join(dicomDir, 'Report', '001.dcm'));
   execFileSync(
     process.execPath,
     [

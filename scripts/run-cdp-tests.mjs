@@ -59,6 +59,7 @@ const REGRESSIONS = [
   { name: 'sr-workflow', script: 'debug-viewer-cdp.mjs' },
   { name: 'sr-tools', script: 'test-all-sr-tools-cdp.mjs' },
   { name: 'sr-cross-series', script: 'test-sr-cross-series-cdp.mjs' },
+  { name: 'sr-study-report', script: 'test-sr-study-report-cdp.mjs', fixtures: true },
   // Single-contour runs also cover hide/show, SR hydration and deletion.
   {
     name: 'sr-contour-freehand',

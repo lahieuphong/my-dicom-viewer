@@ -58,6 +58,8 @@ public/cdp-fixtures/
 *.nii.gz
 !public/dicoms/
 !public/dicoms/**
+# The SR in the CDP fixture study: synthetic, exported by the viewer itself.
+!scripts/fixtures/*.dcm
 public/dicoms/**/.env
 public/dicoms/**/.env.*
 public/dicoms/**/*.pem
