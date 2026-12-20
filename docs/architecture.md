@@ -119,14 +119,20 @@ runtime facade và SR UI. SR về đích sử dụng canonical measurements thay
 Cornerstone global annotation state trực tiếp.
 
 SR có sẵn trong study (series modality `SR`, TID 1500) được liệt kê và mở như
-SR tạo trong phiên: `useSeriesLoader` trả thêm các series SR và SOP Instance
-UID của từng ảnh; `useSrExport` đọc mỗi SR một lần cho mỗi study
-(`runtime/studyReports`), tìm series ảnh chứa mọi ảnh SR tham chiếu (hàm thuần
-`findReportSource`, có unit test), load các ảnh đó trước (hydration đổi tọa độ
-SR qua metadata của ảnh, mà static data source chỉ có khi ảnh đã load), rồi
-đăng ký qua cùng đường với SR tạo trong phiên. SR không đọc được, không phải
-TID 1500, thuộc study khác hoặc tham chiếu nhiều series bị bỏ qua kèm cảnh
-báo trong console.
+SR tạo trong phiên: `useSeriesLoader` trả thêm danh sách file SR (hàm thuần
+`listStudyReports`, mỗi instance một mục) và SOP Instance UID của từng ảnh;
+`useSrExport` đọc mỗi file một lần cho mỗi study (`runtime/studyReports`), tìm
+series ảnh chứa mọi ảnh SR tham chiếu (hàm thuần `findReportSource`), load
+các ảnh đó trước (hydration đổi tọa độ SR qua metadata của ảnh, mà static data
+source chỉ có khi ảnh đã load), rồi đăng ký qua cùng đường với SR tạo trong
+phiên. Series chỉ có một SR dùng Series Instance UID làm id; series có nhiều
+SR cho mỗi instance id `<series>:<SOP Instance UID>` và nhãn kèm instance
+number. Id này chỉ là khóa của danh sách SR và của `reportSeriesUID` trên
+measurement, không được tra như series thật. SR không mở được (không tải
+được, không phải TID 1500, thuộc study khác, hoặc không series ảnh nào chứa đủ
+ảnh nó tham chiếu) bị bỏ khỏi danh sách: `useSrExport` gọi
+`onStudyReportSkipped`, và mode hiện toast cảnh báo kèm lý do
+(`notifyStudyReportSkipped`).
 
 ### `@/modes/basic-viewer`
 
@@ -236,7 +242,9 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   (`scripts/generate-cdp-fixtures.mjs`): series 512×256, hai series khác
   frame of reference và một SR đo Length trên ảnh 1 và 4 của Frame A
   (`scripts/fixtures/cdp-fixture-report.dcm`, do chính viewer export một lần
-  rồi đặt nhãn; nó tham chiếu ảnh bằng UID cố định của generator), ghi vào
+  rồi đặt nhãn; nó tham chiếu ảnh bằng UID cố định của generator). Generator
+  còn chép SR đó thành một series hai instance và một SR tham chiếu ảnh không
+  có trong study (để kiểm tra toast cảnh báo). Tất cả ghi vào
   `public/cdp-fixtures/` (gitignored) kèm manifest
   riêng do `generate-dicom-manifest.mjs --input --output` tạo. Server chỉ thêm
   study này khi `DICOM_FIXTURE_MANIFEST` trỏ tới manifest đó; runner đặt biến
