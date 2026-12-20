@@ -19,11 +19,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import StudiesFilterRow from './StudiesFilterRow';
+import StudiesPagination, { STUDY_PAGE_SIZE_OPTIONS } from './StudiesPagination';
 import StudyDataRow from './StudyDataRow';
 import StudyExpandedRow from './StudyExpandedRow';
 import { studyTableColumns, type StudyTableColumn, type StudyTableColumnId } from './columns';
 import { emptyStudyFilters } from './types';
-import type { SeriesWithInstances, StudiesTableProps } from './types';
+import type { SeriesWithInstances, StudiesTableProps, StudyFilters } from './types';
 import {
   filterStudies,
   getStudyInstanceTotal,
@@ -33,6 +34,7 @@ import {
 } from './utils';
 import { useResizableColumns } from './useResizableColumns';
 import { cn } from '@/lib/utils';
+import { getPageWindow } from '@/lib/utils/pagination';
 
 function ResizableHeaderCell({
   column,
@@ -116,6 +118,8 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState(emptyStudyFilters);
+  const [requestedPage, setRequestedPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(STUDY_PAGE_SIZE_OPTIONS[0]);
   const [hoveredColumnId, setHoveredColumnId] = useState<StudyTableColumnId | null>(null);
   const [availableTableWidth, setAvailableTableWidth] = useState(0);
   const [resizeHandleHeight, setResizeHandleHeight] = useState(0);
@@ -152,6 +156,40 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
     () => filterStudies(studies || [], filters),
     [studies, filters]
   );
+  // A page past the end (after a filter or a larger page size) shows the
+  // last page.
+  const pageWindow = getPageWindow(filteredStudies.length, requestedPage, pageSize);
+  const pageStudies = filteredStudies.slice(pageWindow.start, pageWindow.end);
+
+  // A changed filter starts over at the first page of its results.
+  const updateFilters = useCallback<React.Dispatch<React.SetStateAction<StudyFilters>>>(
+    (action) => {
+      setFilters(action);
+      setRequestedPage(1);
+    },
+    []
+  );
+
+  const changePage = useCallback(
+    (nextPage: number) => {
+      setRequestedPage(nextPage);
+      // The bar sits under the table; bring the new page's first rows back
+      // into view when the table's top has scrolled away.
+      const table = tableViewportRef.current;
+      if (table && table.getBoundingClientRect().top < 0) {
+        table.scrollIntoView({
+          block: 'start',
+          behavior: shouldReduceMotion ? 'auto' : 'smooth',
+        });
+      }
+    },
+    [shouldReduceMotion]
+  );
+
+  const changePageSize = useCallback((nextPageSize: number) => {
+    setPageSize(nextPageSize);
+    setRequestedPage(1);
+  }, []);
 
   useEffect(() => {
     const element = tableViewportRef.current;
@@ -290,7 +328,7 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
               <StudiesFilterRow
                 filters={filters}
                 highlightedColumnId={highlightedColumnId}
-                setFilters={setFilters}
+                setFilters={updateFilters}
               />
             </TableHeader>
 
@@ -303,7 +341,10 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
                 </TableRow>
               ) : null}
 
-              {filteredStudies.map((study, index) => {
+              {pageStudies.map((study, pageIndex) => {
+                // Numbered and keyed by position in the whole list, so rows
+                // keep their number and expanded state across pages.
+                const index = pageWindow.start + pageIndex;
                 const uid = getStudyUid(study, index);
                 const seriesList = seriesByStudy[uid] ?? getStudySeries(study);
                 const totalInstances = getStudyInstanceTotal(study, seriesList);
@@ -369,6 +410,19 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
           </div>
         </div>
       </div>
+
+      {filteredStudies.length > 0 && (
+        <StudiesPagination
+          page={pageWindow.page}
+          pageCount={pageWindow.pageCount}
+          pageSize={pageSize}
+          total={filteredStudies.length}
+          start={pageWindow.start}
+          end={pageWindow.end}
+          onPageChange={changePage}
+          onPageSizeChange={changePageSize}
+        />
+      )}
     </div>
   );
 }
