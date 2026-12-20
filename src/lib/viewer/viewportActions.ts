@@ -2,6 +2,7 @@
 
 import type { StackViewport } from '@cornerstonejs/core';
 
+import { measureImageFill } from '@/lib/viewer/imageFill';
 import { clearViewportCameraUserModified } from '@/lib/viewer/viewportCameraInteraction';
 
 /**
@@ -51,6 +52,11 @@ export function resetViewportView(viewport: StackViewport) {
  * alone also resets rotation and flips on the GPU path, so automatic fits
  * (layout changes, new-stack settling) used to undo an orientation the user
  * had just chosen. Only Reset View returns the orientation to default.
+ *
+ * resetCamera fits the unrotated image, and rotating keeps the zoom, so a
+ * non-square image turned 90 degrees would overflow its cell (or fill less of
+ * it). The zoom is then scaled so the rotated image fills the cell as much as
+ * the unrotated one did.
  */
 export function fitViewportKeepingOrientation(viewport: StackViewport) {
   const rotation = viewport.getRotation?.() ?? 0;
@@ -59,7 +65,21 @@ export function fitViewportKeepingOrientation(viewport: StackViewport) {
   if (flipHorizontal || flipVertical) {
     viewport.setCamera({ flipHorizontal, flipVertical });
   }
-  if (rotation) viewport.setViewPresentation({ rotation });
+  if (!rotation) return;
+
+  const fittedFill = measureImageFill(viewport);
+  viewport.setViewPresentation({ rotation });
+  const rotatedFill = measureImageFill(viewport);
+  const { parallelScale } = viewport.getCamera();
+  if (
+    fittedFill &&
+    rotatedFill &&
+    parallelScale &&
+    Math.abs(rotatedFill / fittedFill - 1) > 0.001
+  ) {
+    // The image's size on the canvas is inversely proportional to it.
+    viewport.setCamera({ parallelScale: (parallelScale * rotatedFill) / fittedFill });
+  }
 }
 
 export function rotateViewportClockwise(viewport: StackViewport) {
