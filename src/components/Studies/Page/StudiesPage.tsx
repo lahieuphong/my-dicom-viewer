@@ -36,7 +36,9 @@ function StudiesListLayout({
         showUserMenu
       />
 
-      <main className="flex-1 px-4 py-6 md:px-10 md:py-8 space-y-6">
+      {/* The list area fills the height left above the footer, so the
+          pagination under the list can sit at its bottom. */}
+      <main className="flex flex-1 flex-col gap-6 px-4 py-6 md:px-10 md:py-8">
         <section className="text-center px-2">
           <h1 className="text-2xl md:text-4xl font-bold mb-2 text-foreground">
             Hệ thống PACS
@@ -55,7 +57,9 @@ function StudiesListLayout({
           </h2>
         </div>
 
-        <div className="px-2 relative min-h-[200px]">{children}</div>
+        <div className="relative flex min-h-[200px] flex-1 flex-col px-2">
+          {children}
+        </div>
       </main>
 
       <AppFooter />

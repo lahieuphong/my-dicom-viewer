@@ -282,7 +282,10 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
   };
 
   return (
-    <div className="space-y-2">
+    // With results the table grows to the list area's height and pushes the
+    // pagination to its bottom; without, anything after the table (the
+    // patient-not-found alert) stays right under it.
+    <div className={cn('flex flex-col gap-2', filteredStudies.length > 0 && 'flex-1')}>
       {loading && <Loading fullScreen message="Đang tải thông tin series..." />}
 
       <div ref={tableViewportRef} className="overflow-x-auto">
@@ -413,6 +416,7 @@ export default function StudiesTable({ data: studies = [] }: StudiesTableProps) 
 
       {filteredStudies.length > 0 && (
         <StudiesPagination
+          className="mt-auto"
           page={pageWindow.page}
           pageCount={pageWindow.pageCount}
           pageSize={pageSize}

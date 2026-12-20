@@ -30,6 +30,7 @@ type StudiesPaginationProps = {
   end: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
+  className?: string;
 };
 
 // The filter inputs' border and background, so the controls match the table.
@@ -76,13 +77,19 @@ export default function StudiesPagination({
   end,
   onPageChange,
   onPageSizeChange,
+  className,
 }: StudiesPaginationProps) {
   const isFirstPage = page <= 1;
   const isLastPage = page >= pageCount;
 
   return (
     // No frame of its own: the controls line up with the table's edges.
-    <div className="flex flex-col items-center gap-3 py-1 text-sm md:flex-row md:justify-between">
+    <div
+      className={cn(
+        'flex flex-col items-center gap-3 py-1 text-sm md:flex-row md:justify-between',
+        className
+      )}
+    >
       <p className="text-muted-foreground" aria-live="polite">
         Hiển thị{' '}
         <span className="font-semibold text-foreground tabular-nums">
