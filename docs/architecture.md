@@ -146,10 +146,9 @@ viewport service của Cornerstone extension (`StackViewportService`, xem Tiến
 Reset View và `viewport.setImageIndex` cho pane theo `viewportId`, có unit
 test). Toolbar chạy bốn lệnh đầu qua `runtime.commands` trên pane đang active,
 nên pane chính và pane phụ đi cùng một đường. Thanh cuộn của mọi pane gọi
-`viewport.setImageIndex`: với pane phụ, lệnh đi qua viewport service để
-snapshot của pane đổi theo; với pane chính (service chưa sở hữu), lệnh chuyển
-ảnh trực tiếp. Cả hai cuối cùng dùng cùng một hàm
-(`lib/viewer/imageNavigation`: `jumpToSlice`, dự phòng `setImageIdIndex`).
+`viewport.setImageIndex`, lệnh này đi qua viewport service (service sở hữu mọi
+pane) để snapshot của pane đổi theo; service chuyển ảnh bằng
+`lib/viewer/imageNavigation` (`jumpToSlice`, dự phòng `setImageIdIndex`).
 Trạng thái Invert trên toolbar là của pane đang active, đọc từ viewport
 (`useViewportInvert`) thay vì giữ riêng cho từng loại pane.
 Invert vẫn dùng được khi đang mở SR, như định nghĩa menu (`disabledForSR:
@@ -289,11 +288,10 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 
 ## Tiến độ
 
-**Phase 2 (viewport ownership)**: pane phụ đã thuộc `ViewportService`, pane
-chính chưa:
+**Phase 2 (viewport ownership)**: mọi pane thuộc `ViewportService`:
 
 - `StackViewportService` (`extensions/cornerstone/viewport`, có unit test) là
-  implementation của contract `ViewportService` cho các pane phụ. Nó enable và
+  implementation của contract `ViewportService` cho mọi pane. Nó enable và
   disable viewport trên engine dùng chung, tải từng display set một vào mỗi pane
   (lần tải mới hủy lần trước, unmount hủy lần đang chạy), xếp thứ tự phần render
   cuối giữa các pane (trước đây là một hàng đợi cấp module), và giữ snapshot của
@@ -304,29 +302,41 @@ chính chưa:
   `useSecondaryStackViewport` chỉ còn mount element, gọi `setDisplaySet` khi
   đổi series, đọc snapshot qua `useViewportSnapshot` (`useSyncExternalStore`)
   và đổi lý do lỗi thành câu tiếng Việt. Service thuộc runtime nên dispose cùng
-  viewer; vì runtime chỉ có sau lần render đầu, pane phụ chờ tới lúc đó mới
+  viewer; vì runtime chỉ có sau lần render đầu, các pane chờ tới lúc đó mới
   mount. Regression `pane-tools` kiểm phím End/Home trên thanh cuộn của pane B
   chuyển pane B tới ảnh cuối rồi ảnh đầu mà pane chính đứng yên.
-- `useRenderingEngine` là owner duy nhất của `StackViewport.setStack` ở pane
-  chính. Đường attach dự phòng (`attachDisplaySet`, `ensureStackOnViewport`,
-  watchdog, wrapper `setImageId`), guard "cooldown sau thao tác người dùng" và
-  `useForceZoomOne` đã bị xóa. Series mở cho một navigation (measurement, SR,
-  sidebar) bắt đầu ngay ở ảnh được yêu cầu (`getInitialImageIndex`), thay vì
-  hiện ảnh đầu rồi nhảy. Engine publish `attachedStack` khi ảnh đầu tiên của
-  stack đã vẽ; `useSelectedSeriesLoading` (`basic-viewer/application`) chạy
-  theo tín hiệu đó (trước đây poll 50 ms), chỉ còn áp dụng navigation mà engine
-  chưa áp dụng được, và giữ trạng thái loading của series đang chọn.
+- Pane chính (`usePrimaryStackViewport`, thay `useRenderingEngine`) cũng mount
+  qua service, với ba điểm riêng. Phần render cuối của nó không chờ các pane
+  phụ (`renderAlone`). Series mở cho một navigation (measurement, SR, sidebar)
+  bắt đầu ngay ở ảnh được yêu cầu (`getInitialImageIndex`), còn cùng series
+  nạp lại thì giữ ảnh đang xem (`preservePresentation`, chỉ có unit test: danh
+  sách ảnh của một series chỉ được dựng một lần cho mỗi study). Hook chỉ đọc
+  phần snapshot không có ảnh hiện tại (`useViewportSnapshotSelector`), và
+  chuyển ảnh hiện tại tới `onFrameIndexChange` qua subscription, nên mỗi ảnh
+  mới không render lại cả viewer (khi chạy cine, handler bỏ qua). Viewport
+  được publish (`viewportInstance`, `viewportEl`) khi pane đã hiện series đầu
+  tiên và giữ qua các lần đổi series; `attachedStack` theo mỗi stack đã đặt
+  (`isStackAttached`: `ready`, hoặc chỉ lần render đầu chưa xong).
+  `viewport.setImageIndex` không còn đường chuyển ảnh trực tiếp khi có
+  service; một pane mà lần render đầu chưa xong vẫn chuyển ảnh được.
+- Service là owner duy nhất của `StackViewport.setStack`. Đường attach dự phòng
+  (`attachDisplaySet`, `ensureStackOnViewport`, watchdog, wrapper
+  `setImageId`), guard "cooldown sau thao tác người dùng" và `useForceZoomOne`
+  đã bị xóa. Pane chính publish `attachedStack` khi stack đã đặt;
+  `useSelectedSeriesLoading` (`basic-viewer/application`) chạy theo tín hiệu đó
+  (trước đây poll 50 ms), chỉ còn áp dụng navigation mà pane chưa áp dụng
+  được, và giữ trạng thái loading của series đang chọn.
 - Thứ tự ảnh của một series là thứ tự `files` của nó, tức thứ tự instance từ
   data source (`generate-dicom-manifest` sắp theo InstanceNumber). Engine,
   `useSelectedSeriesLoading`, measurement, SR export và Image Slice Sync đều
   đánh index theo danh sách này. `createDisplaySetFromSeries` chỉ còn dùng cho
   display set của runtime (`stackSopClassHandler`).
-- Pane chính và pane phụ cùng enable/disable viewport qua
+- Service enable/disable viewport qua
   `mountStackViewport`/`unmountStackViewport`
   (`lib/viewer/stackViewportLifecycle`); helper chỉ disable viewport còn nằm
-  trên element của chính nó. `useRenderingEngine` có cùng hình dạng với
-  `useSecondaryStackViewport`: một effect gắn viewport vào element trong suốt
-  thời gian element mount, một effect đặt stack khi đổi series. Teardown chạy
+  trên element của chính nó. Hook của pane chính và pane phụ có cùng hình
+  dạng: một effect mount element vào service trong suốt thời gian element
+  mount, một effect gọi `setDisplaySet` khi đổi series. Teardown chạy
   ngay khi unmount; teardown trễ 120 ms trước đây tắt nhầm viewport của viewer
   mới khi đổi study (regression `study-switch`). Bước chờ element, chờ kích
   thước và xóa canvas Cornerstone toàn trang đã bị xóa.
@@ -420,16 +430,16 @@ Chỉ đường stack khác đặt điều hướng đang chờ; đường stack
 
 Còn lại:
 
-- Pane chính chưa thuộc `StackViewportService`: `useRenderingEngine` vẫn tự
-  giữ viewport, stack đã gắn (`attachedStack`), ảnh bắt đầu theo navigation đang
-  chờ và frame hiện tại (gộp theo animation frame, dừng khi cine chạy). Khi
-  chuyển nó vào service thì `viewport.setImageIndex` bỏ được đường chuyển ảnh
-  trực tiếp.
+- Viewport service mới sở hữu mount, stack và ảnh hiện tại. Readiness
+  (`useImageReadiness`), resize và fit (`useViewportGridResize`,
+  `useViewportAutoFitOnResize`), preload và Window/Level đã lưu vẫn là hook
+  riêng đọc viewport của pane; `renderingEngineRef` vẫn được truyền cho vài
+  hook (measurement, auto-fit).
 - Phase 1: runtime đã được dùng cho các thao tác xem của toolbar (Rotate,
   Flip, Invert, Reset View), cho thanh cuộn của mọi pane
-  (`viewport.setImageIndex`) và cho lifecycle của pane phụ (viewport service).
+  (`viewport.setImageIndex`) và cho lifecycle của mọi pane (viewport service).
   Cine, chọn tool, `measurement.jumpTo` và `viewport.capture` chưa đi qua
-  command; display set service (pane phụ tự dựng display set từ series) và
+  command; display set service (các pane tự dựng display set từ series) và
   measurement service của runtime chưa có consumer.
 - Phase 3–4: `BasicViewerImplementation.tsx` (526 dòng) còn giữ hàng đợi chọn
   measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
