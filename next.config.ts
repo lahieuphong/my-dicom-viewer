@@ -3,6 +3,9 @@ import path from 'path';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // The browser regressions start their own `next dev` in .next-cdp, so it
+  // never shares .next with a developer's `yarn dev` in the same checkout.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   allowedDevOrigins: ['127.0.0.1'],
   async headers() {
     return [

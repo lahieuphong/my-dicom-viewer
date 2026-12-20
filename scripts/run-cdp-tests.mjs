@@ -198,7 +198,11 @@ async function ensureViewer() {
     hostname,
     '--port',
     port || '3000',
-  ]);
+  ], {
+    // Its own build directory: a `yarn dev` started in this checkout while
+    // the regressions run rewrites .next/dev and reloads their pages.
+    env: { NEXT_DIST_DIR: '.next-cdp' },
+  });
   await waitUntilReachable(viewerUrl, 'next dev', 240000, child);
   return 'started';
 }

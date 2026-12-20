@@ -7,6 +7,7 @@ const eslintConfig = defineConfig([
   ...nextTypeScript,
   globalIgnores([
     ".next/**",
+    ".next-cdp/**",
     "node_modules/**",
     "out/**",
     "coverage/**",
