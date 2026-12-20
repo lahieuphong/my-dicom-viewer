@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  createCancellingQueue,
   createLatestWinsQueue,
   createSingleFlight,
 } from '../../src/lib/utils/asyncQueues.ts';
@@ -119,4 +120,66 @@ test('single flight also releases a rejected task', async () => {
   await assert.rejects(failed, /boom/);
   await Promise.resolve();
   assert.equal(await flight.run('uid', () => Promise.resolve('again')), 'again');
+});
+
+test('cancelling queue runs tasks one after another and cancels the earlier ones', async () => {
+  const queue = createCancellingQueue();
+  const events = [];
+  let releaseFirst;
+  let firstCancelled;
+  const first = queue.run(async (isCancelled) => {
+    events.push('first starts');
+    await new Promise((resolve) => { releaseFirst = resolve; });
+    firstCancelled = isCancelled();
+    events.push('first ends');
+    return 'first';
+  });
+  // A task starts one microtask after it is queued on an idle queue.
+  await Promise.resolve();
+  const skipped = queue.run(() => {
+    events.push('skipped runs');
+    return 'skipped';
+  });
+  const last = queue.run((isCancelled) => {
+    events.push(`last runs, cancelled: ${isCancelled()}`);
+    return 'last';
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(events, ['first starts'], 'later tasks wait for the running one');
+
+  releaseFirst();
+  assert.equal(await first, 'first');
+  assert.equal(firstCancelled, true, 'queuing a task cancels the running one');
+  assert.equal(await skipped, undefined, 'a task cancelled before its turn never runs');
+  assert.equal(await last, 'last');
+  assert.deepEqual(events, ['first starts', 'first ends', 'last runs, cancelled: false']);
+});
+
+test('cancelling queue cancel stops the running task and later tasks still run', async () => {
+  const queue = createCancellingQueue();
+  let cancelledAfterCancel;
+  const running = queue.run(async (isCancelled) => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    cancelledAfterCancel = isCancelled();
+  });
+  await Promise.resolve();
+  queue.cancel();
+  await running;
+  assert.equal(cancelledAfterCancel, true);
+
+  let ran = false;
+  const cancelledBeforeItsTurn = queue.run(() => {
+    ran = true;
+  });
+  queue.cancel();
+  await cancelledBeforeItsTurn;
+  assert.equal(ran, false, 'a task cancelled before it starts never runs');
+
+  const failed = queue.run(() => {
+    throw new Error('setStack failed');
+  });
+  await Promise.resolve();
+  const next = queue.run(() => 'next');
+  await assert.rejects(failed, /setStack failed/);
+  assert.equal(await next, 'next', 'a failed task does not stop the queue');
 });

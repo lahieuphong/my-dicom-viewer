@@ -9,5 +9,16 @@ export const eventTarget = new EventTarget();
 
 // The event names modules under test refer to.
 export const Enums = {
-  Events: { CAMERA_MODIFIED: 'CORNERSTONE_CAMERA_MODIFIED' },
+  Events: {
+    CAMERA_MODIFIED: 'CORNERSTONE_CAMERA_MODIFIED',
+    IMAGE_RENDERED: 'CORNERSTONE_IMAGE_RENDERED',
+  },
 };
+
+// Constructed only when a module under test renders; tests that import such
+// a module without rendering never create one.
+export class RenderingEngine {
+  constructor(id) {
+    this.id = id;
+  }
+}

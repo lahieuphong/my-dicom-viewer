@@ -14,8 +14,8 @@ import {
   RENDERER_ID,
 } from '@/lib/cornerstone/renderer';
 import { useStackScrollWheel } from '@/hooks/useStackScrollWheel';
-import { renderViewportUntilReady } from '@/lib/viewer/renderUntilReady';
-import { attachStack } from '@/lib/viewer/stackAttach';
+import { createCancellingQueue } from '@/lib/utils/asyncQueues';
+import { showPaneStack } from '@/lib/viewer/paneStack';
 import {
   mountStackViewport,
   unmountStackViewport,
@@ -32,14 +32,13 @@ type UseSecondaryStackViewportOptions = {
 // loading must remain independent so one slow request cannot block every pane.
 let secondaryViewportRenderQueue: Promise<void> = Promise.resolve();
 
-function enqueueSecondaryViewportRender(task: () => Promise<boolean>) {
-  const queuedTask = secondaryViewportRenderQueue
-    .catch(() => {})
-    .then(async () => {
-      await task();
-    });
-  secondaryViewportRenderQueue = queuedTask.catch(() => {});
-  return queuedTask;
+function enqueueSecondaryViewportRender(render: () => Promise<boolean>) {
+  const rendered = secondaryViewportRenderQueue.then(render);
+  secondaryViewportRenderQueue = rendered.then(
+    () => {},
+    () => {}
+  );
+  return rendered;
 }
 
 /**
@@ -59,8 +58,8 @@ export function useSecondaryStackViewport({
   const [loading, setLoading] = useState(true);
   const [imageAvailable, setImageAvailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const stackLoadGenerationRef = useRef(0);
-  const stackLoadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  // One stack load at a time; a new stack cancels the load before it.
+  const [stackQueue] = useState(createCancellingQueue);
   const imageIdsSignature = useMemo(() => imageIds.join('\u001f'), [imageIds]);
 
   useEffect(() => {
@@ -108,47 +107,30 @@ export function useSecondaryStackViewport({
   useEffect(() => {
     if (!viewport) return;
     const normalizedImageIds = Array.from(imageIds);
-    const loadGeneration = ++stackLoadGenerationRef.current;
-
-    let cancelled = false;
-    const isCancelled = () =>
-      cancelled || loadGeneration !== stackLoadGenerationRef.current;
     setLoading(true);
     setImageAvailable(false);
     setError(null);
     setCurrentFrame(1);
 
-    const loadStack = async () => {
+    void stackQueue.run(async (isCancelled) => {
       try {
-        if (isCancelled()) return;
         if (normalizedImageIds.length === 0) {
           throw new Error('Series này không có ảnh DICOM để hiển thị.');
         }
 
-        const outcome = await attachStack(viewport, normalizedImageIds, {
+        const shown = await showPaneStack({
+          viewport,
+          viewportId,
+          imageIds: normalizedImageIds,
           index: 0,
           isCancelled,
+          renderPhase: enqueueSecondaryViewportRender,
         });
-        if (isCancelled()) return;
-        if (outcome === 'failed') {
+        if (!shown) return;
+        if (shown.outcome === 'failed') {
           throw new Error('Không thể tải stack DICOM.');
         }
-
-        const element = viewport.element as HTMLDivElement;
-        let rendered = false;
-        await enqueueSecondaryViewportRender(async () => {
-          rendered = await renderViewportUntilReady({
-            viewport,
-            viewportId,
-            element,
-            expectedImageIds: new Set(normalizedImageIds),
-            isCancelled,
-          });
-          return rendered;
-        });
-
-        if (isCancelled()) return;
-        if (!rendered) {
+        if (!shown.rendered) {
           throw new Error(
             'Ảnh chưa render hoàn tất. Vui lòng thử lại bố cục.'
           );
@@ -167,17 +149,12 @@ export function useSecondaryStackViewport({
           setLoading(false);
         }
       }
-    };
-
-    const queuedLoad = stackLoadQueueRef.current
-      .catch(() => {})
-      .then(loadStack);
-    stackLoadQueueRef.current = queuedLoad.catch(() => {});
+    });
 
     return () => {
-      cancelled = true;
+      stackQueue.cancel();
     };
-  }, [imageIdsSignature, stackKey, viewport, viewportId]);
+  }, [imageIdsSignature, stackKey, stackQueue, viewport, viewportId]);
 
   useEffect(() => {
     if (!viewportEl) return;

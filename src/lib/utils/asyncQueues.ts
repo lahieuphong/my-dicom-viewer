@@ -79,3 +79,32 @@ export function createSingleFlight<K, V>() {
     },
   };
 }
+
+/**
+ * Runs one task at a time, each after the one before it settled, and cancels
+ * every earlier task when a new one is queued. A task reads `isCancelled` at
+ * each step and stops early; one cancelled before its turn never runs and
+ * resolves undefined. `cancel` cancels the queued and running tasks.
+ */
+export function createCancellingQueue() {
+  let latest = 0;
+  let tail: Promise<unknown> = Promise.resolve();
+
+  return {
+    run<T>(
+      task: (isCancelled: () => boolean) => Promise<T> | T
+    ): Promise<T | undefined> {
+      const id = ++latest;
+      const isCancelled = () => id !== latest;
+      const result = tail.then(() =>
+        isCancelled() ? undefined : task(isCancelled)
+      );
+      // A failed task must not stop the tasks queued after it.
+      tail = result.catch(() => {});
+      return result;
+    },
+    cancel() {
+      latest += 1;
+    },
+  };
+}

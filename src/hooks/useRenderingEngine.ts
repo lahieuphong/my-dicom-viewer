@@ -6,8 +6,8 @@ import { Enums as CoreEnums } from '@cornerstonejs/core';
 import { initCornerstone } from '@/lib/cornerstone';
 import { getRenderingEngine, RENDERER_ID } from '@/lib/cornerstone/renderer';
 import { VIEWPORT_ID } from '@/constants/viewport';
-import { renderViewportUntilReady } from '@/lib/viewer/renderUntilReady';
-import { attachStack } from '@/lib/viewer/stackAttach';
+import { createCancellingQueue } from '@/lib/utils/asyncQueues';
+import { showPaneStack } from '@/lib/viewer/paneStack';
 import {
   mountStackViewport,
   unmountStackViewport,
@@ -59,6 +59,9 @@ export function useRenderingEngine({
   const onFrameIndexChangeRef = useRef(onFrameIndexChange);
   const getInitialImageIndexRef = useRef(getInitialImageIndex);
   const observedElementRef = useRef<HTMLDivElement | null>(null);
+  // One stack load at a time: a new series cancels the load before it, which
+  // then stops before its setStack can race the new one.
+  const [stackQueue] = useState(createCancellingQueue);
 
   // The pane's element mounts and unmounts with the workspace, which only
   // happens when this component renders; mirror it into state so the viewport
@@ -123,50 +126,39 @@ export function useRenderingEngine({
 
     const imageIds: string[] = JSON.parse(imageFilesJson);
     const { viewport, element: viewportElement } = mounted;
-    let cancelled = false;
-    const isCancelled = () => cancelled;
     let removeStackListener = () => {};
 
-    void (async () => {
+    // Read now, not when the load gets its turn: a pending navigation is
+    // meant for the series selected in this render.
+    let requestedIndex = keepCurrentImage ? lastImageIndexRef.current : null;
+    if (requestedIndex === null) {
+      try {
+        requestedIndex = getInitialImageIndexRef.current?.(selectedSeriesId) ?? null;
+      } catch {}
+    }
+    const index = Math.max(
+      0,
+      Math.min(
+        Number.isInteger(requestedIndex) ? Number(requestedIndex) : 0,
+        imageIds.length - 1
+      )
+    );
+
+    void stackQueue.run(async (isCancelled) => {
       if (imageIds.length === 0) {
         setPublished(mounted);
         return;
       }
 
-      const rememberedIndex = keepCurrentImage ? lastImageIndexRef.current : null;
-      let requestedIndex = rememberedIndex;
-      if (requestedIndex === null) {
-        try {
-          requestedIndex = getInitialImageIndexRef.current?.(selectedSeriesId) ?? null;
-        } catch {}
-      }
-      const index = Math.max(
-        0,
-        Math.min(
-          Number.isInteger(requestedIndex) ? Number(requestedIndex) : 0,
-          imageIds.length - 1
-        )
-      );
-
-      const outcome = await attachStack(viewport, imageIds, {
+      const shown = await showPaneStack({
+        viewport,
+        viewportId: VIEWPORT_ID,
+        imageIds,
         index,
         keepCurrentImage,
         isCancelled,
       });
-      if (cancelled) return;
-
-      // Render until Cornerstone reports the draw, the way every secondary
-      // pane does: callers change the camera after setStack.
-      if (outcome !== 'failed') {
-        await renderViewportUntilReady({
-          viewport,
-          viewportId: VIEWPORT_ID,
-          element: viewportElement,
-          expectedImageIds: new Set(imageIds),
-          isCancelled,
-        });
-        if (cancelled) return;
-      }
+      if (!shown) return;
 
       // Tracks the shown image for the frame UI and for keeping the index on
       // a re-run for the same series.
@@ -198,16 +190,16 @@ export function useRenderingEngine({
         );
 
       setPublished(mounted);
-      if (outcome !== 'failed') {
+      if (shown.outcome !== 'failed') {
         setAttachedStack({ seriesId: selectedSeriesId, imageIds });
       }
-    })();
+    });
 
     return () => {
-      cancelled = true;
+      stackQueue.cancel();
       removeStackListener();
     };
-  }, [mounted, selectedSeriesId, imageFilesJson]);
+  }, [mounted, selectedSeriesId, imageFilesJson, stackQueue]);
 
   return {
     renderingEngineRef,
