@@ -2,9 +2,8 @@
 //
 // The chest CT study has two 1.5 mm series that share one geometry. With pane
 // A and pane B on different series, wheel scrolling pane A must move pane B to
-// the same patient position only while Image Slice Sync is enabled. When pane
-// B reports another frame of reference, its position cannot be compared with
-// pane A's, so pane B must keep the offset it had when sync was turned on.
+// the same patient position only while Image Slice Sync is enabled. Panes in
+// different frames of reference are covered by test-slice-sync-frames-cdp.mjs.
 
 import {
   MULTI_SERIES_STUDY_UID,
@@ -15,7 +14,6 @@ import {
   imagePositionExpression,
   openSplitLayout,
   readOtherItemChecked,
-  RENDERER_ID,
   runOtherAction,
   runRegression,
   selectPaneSeries,
@@ -32,21 +30,6 @@ function distance(first, second) {
   if (!first || !second) return Number.POSITIVE_INFINITY;
   return Math.hypot(...first.map((value, index) => value - second[index]));
 }
-
-function difference(first, second) {
-  return first && second ? first.map((value, index) => value - second[index]) : null;
-}
-
-// No study holds two series in different frames of reference, so pane B's
-// viewport is made to report another one.
-const reportOtherFrameExpression = `(() => {
-  const viewport = window.__cornerstoneCore
-    ?.getRenderingEngine?.('${RENDERER_ID}')
-    ?.getViewport?.('${SECONDARY_VIEWPORT_ID}');
-  if (!viewport) return false;
-  viewport.getFrameOfReferenceUID = () => '1.2.3.test-other-frame-of-reference';
-  return true;
-})()`;
 
 await runRegression(
   'test:viewer:slice-sync',
@@ -124,47 +107,6 @@ await runRegression(
     if (detached.secondaryIndex !== beforeDetached.secondaryIndex) {
       failures.push('pane B still followed pane A after disabling sync');
     }
-
-    // Across frames of reference, pane B keeps the offset it had when sync started.
-    if (!(await page.evaluate(reportOtherFrameExpression))) {
-      throw new Error('Pane B viewport was not found.');
-    }
-    const crossFrameStart = await readPanes();
-    const startOffset = difference(
-      crossFrameStart.secondaryPosition,
-      crossFrameStart.primaryPosition
-    );
-    await runOtherAction(page, 'imageSliceSync');
-    await wheelPane(page, PRIMARY_VIEWPORT_ID, WHEEL_STEPS);
-    let crossFrame = null;
-    let offsetDrift = Number.POSITIVE_INFINITY;
-    const crossFrameStartedAt = Date.now();
-    while (Date.now() - crossFrameStartedAt < 5000) {
-      crossFrame = await readPanes();
-      offsetDrift = distance(
-        difference(crossFrame.secondaryPosition, crossFrame.primaryPosition),
-        startOffset
-      );
-      if (
-        crossFrame.secondaryIndex !== crossFrameStart.secondaryIndex &&
-        offsetDrift <= POSITION_TOLERANCE_MM
-      ) {
-        break;
-      }
-      await delay(100);
-    }
-    steps.push({ step: 'scroll A with sync across frames of reference', startOffset, ...crossFrame });
-    if (crossFrame.primaryIndex === crossFrameStart.primaryIndex) {
-      failures.push('wheel input did not scroll pane A across frames of reference');
-    }
-    if (crossFrame.secondaryIndex === crossFrameStart.secondaryIndex) {
-      failures.push('pane B in another frame of reference did not follow pane A');
-    } else if (!(offsetDrift <= POSITION_TOLERANCE_MM)) {
-      failures.push(
-        `pane B in another frame of reference lost its offset (drift ${offsetDrift.toFixed(2)} mm)`
-      );
-    }
-    await runOtherAction(page, 'imageSliceSync');
 
     if (page.runtimeErrors.length > 0) {
       failures.push(`${page.runtimeErrors.length} runtime error(s)`);

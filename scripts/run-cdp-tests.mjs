@@ -19,6 +19,11 @@
 //
 // Every regression opens its own browser context, so --jobs runs several
 // against the same viewer and Chrome. Results print as they finish.
+//
+// Regressions marked `fixtures` use a synthetic study the runner writes first
+// (scripts/generate-cdp-fixtures.mjs). The `next dev` it starts serves that
+// study through DICOM_FIXTURE_MANIFEST; a reused viewer started without it
+// skips them.
 
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -26,6 +31,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  FIXTURE_MANIFEST,
+  FIXTURE_STUDY_UID,
+  generateCdpFixtures,
+} from './generate-cdp-fixtures.mjs';
 import {
   DEFAULT_STUDY_UID,
   PRIMARY_VIEWPORT_ID,
@@ -43,6 +53,8 @@ const REGRESSIONS = [
   { name: 'study-switch', script: 'test-study-switch-cdp.mjs' },
   { name: 'measurement-navigation', script: 'test-viewport-measurement-cdp.mjs' },
   { name: 'slice-sync', script: 'test-viewport-slice-sync-cdp.mjs' },
+  { name: 'slice-sync-frames', script: 'test-slice-sync-frames-cdp.mjs', fixtures: true },
+  { name: 'rotated-fit', script: 'test-rotated-fit-cdp.mjs', fixtures: true },
   { name: 'pane-tools', script: 'test-viewport-pane-tools-cdp.mjs' },
   { name: 'sr-workflow', script: 'debug-viewer-cdp.mjs' },
   { name: 'sr-tools', script: 'test-all-sr-tools-cdp.mjs' },
@@ -207,7 +219,7 @@ async function ensureViewer() {
   ], {
     // Its own build directory: a `yarn dev` started in this checkout while
     // the regressions run rewrites .next/dev and reloads their pages.
-    env: { NEXT_DIST_DIR: '.next-cdp' },
+    env: { NEXT_DIST_DIR: '.next-cdp', DICOM_FIXTURE_MANIFEST: FIXTURE_MANIFEST },
   });
   await waitUntilReachable(viewerUrl, 'next dev', 240000, child);
   return 'started';
@@ -426,11 +438,32 @@ try {
       setup.push([name, (Date.now() - startedAt) / 1000]);
     }
   };
+  if (regressions.some(({ fixtures }) => fixtures)) {
+    await timed('fixtures', async () => generateCdpFixtures());
+  }
   const viewer = await timed('viewer', ensureViewer);
   const chrome = await timed('chrome', ensureChrome);
   console.log(
     `Viewer ${viewerOrigin} (${viewer}), Chrome ${cdpOrigin} (${chrome}). Logs: ${logDir}`
   );
+  const servesFixtures = await isReachable(
+    `${viewerOrigin}/api/studies/${FIXTURE_STUDY_UID}`,
+    60000
+  );
+  const skipped = servesFixtures
+    ? []
+    : regressions.filter(({ fixtures }) => fixtures).map(({ name }) => name);
+  if (skipped.length > 0) {
+    console.log(
+      `Skipping ${skipped.join(', ')}: the viewer does not serve the CDP fixture ` +
+        `study (start it with DICOM_FIXTURE_MANIFEST=${FIXTURE_MANIFEST}).`
+    );
+    regressions.splice(
+      0,
+      regressions.length,
+      ...regressions.filter(({ name }) => !skipped.includes(name))
+    );
+  }
   console.log(`Warm-up: ${await timed('warm-up', warmUpViewer)}.`);
 
   // Results keep the regressions' order; each prints when it finishes.
@@ -456,7 +489,8 @@ try {
 
   const failed = results.filter(({ code }) => code !== 0);
   console.log(
-    `\n${results.length - failed.length}/${results.length} regressions passed.`
+    `\n${results.length - failed.length}/${results.length} regressions passed` +
+      `${skipped.length > 0 ? ` (${skipped.length} skipped)` : ''}.`
   );
   await reportTimings(setup, results, { jobs, regressionsSeconds });
   if (failed.length > 0) process.exitCode = 1;

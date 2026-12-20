@@ -48,6 +48,8 @@ yarn-error.log*
 # Ignore arbitrary medical-image files by default. The bundled files under
 # public/dicoms are an explicitly approved public demo dataset.
 public/dicom-manifest.json
+# Synthetic study the CDP runner generates (scripts/generate-cdp-fixtures.mjs).
+public/cdp-fixtures/
 *.dcm
 *.dicom
 *.DCM

@@ -17,11 +17,16 @@ import type {
  */
 
 const manifestPath = path.join(process.cwd(), 'public', 'dicom-manifest.json');
+// Only the CDP runner sets this, to add its synthetic study
+// (scripts/generate-cdp-fixtures.mjs) to the demo data.
+const fixtureManifestPath = process.env.DICOM_FIXTURE_MANIFEST
+  ? path.resolve(process.cwd(), process.env.DICOM_FIXTURE_MANIFEST)
+  : null;
 
-let manifestCache: {
-  mtimeMs: number;
-  studies: DicomManifestStudy[];
-} | null = null;
+const manifestCache = new Map<
+  string,
+  { mtimeMs: number; studies: DicomManifestStudy[] }
+>();
 
 function safeString(value: unknown, fallback = '-'): string {
   if (value == null) return fallback;
@@ -86,18 +91,17 @@ function normalizeStudies(raw: unknown): DicomManifestStudy[] {
   });
 }
 
-function readManifest(): DicomManifestStudy[] | null {
+function readManifest(filePath: string): DicomManifestStudy[] | null {
   try {
-    if (!fs.existsSync(manifestPath)) return null;
+    if (!fs.existsSync(filePath)) return null;
 
-    const stat = fs.statSync(manifestPath);
-    if (manifestCache?.mtimeMs === stat.mtimeMs) {
-      return manifestCache.studies;
-    }
+    const stat = fs.statSync(filePath);
+    const cached = manifestCache.get(filePath);
+    if (cached?.mtimeMs === stat.mtimeMs) return cached.studies;
 
-    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     const studies = normalizeStudies(Array.isArray(raw) ? raw : raw?.studies);
-    manifestCache = { mtimeMs: stat.mtimeMs, studies };
+    manifestCache.set(filePath, { mtimeMs: stat.mtimeMs, studies });
     return studies;
   } catch {
     return null;
@@ -105,7 +109,9 @@ function readManifest(): DicomManifestStudy[] | null {
 }
 
 export function getDicomIndex(): DicomManifestStudy[] {
-  return readManifest() ?? [];
+  const studies = readManifest(manifestPath) ?? [];
+  if (!fixtureManifestPath) return studies;
+  return [...studies, ...(readManifest(fixtureManifestPath) ?? [])];
 }
 
 export function getStudySummaries(): DicomManifestStudy[] {

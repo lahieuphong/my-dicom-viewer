@@ -6,8 +6,23 @@ import process from 'node:process';
 import dcmjs from 'dcmjs';
 
 const rootDir = process.cwd();
-const dicomDir = path.join(rootDir, 'public', 'dicoms');
-const outputPath = path.join(rootDir, 'public', 'dicom-manifest.json');
+const publicDir = path.join(rootDir, 'public');
+
+// `--input <folder under public/>` and `--output <file>` build a manifest for
+// another folder, such as the CDP fixtures; the defaults build the app's.
+function readPathOption(name, fallback) {
+  const index = process.argv.indexOf(name);
+  const value = index === -1 ? undefined : process.argv[index + 1];
+  return value ? path.resolve(rootDir, value) : fallback;
+}
+
+const dicomDir = readPathOption('--input', path.join(publicDir, 'dicoms'));
+const outputPath = readPathOption('--output', path.join(publicDir, 'dicom-manifest.json'));
+const publicPath = path.relative(publicDir, dicomDir);
+if (publicPath.startsWith('..') || path.isAbsolute(publicPath)) {
+  throw new Error(`--input must be a folder under public/, got ${dicomDir}.`);
+}
+const urlPrefix = `/${publicPath.split(path.sep).map(encodeURIComponent).join('/')}`;
 
 function safeString(value, fallback = '-') {
   if (value == null) return fallback;
@@ -122,7 +137,7 @@ function toPublicDicomUrl(relativePath) {
     .map((segment) => encodeURIComponent(segment))
     .join('/');
 
-  return `/dicoms/${encodedPath}`;
+  return `${urlPrefix}/${encodedPath}`;
 }
 
 function buildManifest() {
@@ -237,7 +252,7 @@ const { studies, candidateCount, skippedCount } = buildManifest();
 const instanceCount = studies.reduce((total, study) => total + study.imageCount, 0);
 const payload = {
   generatedAt: new Date().toISOString(),
-  source: 'public/dicoms',
+  source: path.relative(rootDir, dicomDir).split(path.sep).join('/'),
   studyCount: studies.length,
   instanceCount,
   studies,
@@ -245,5 +260,5 @@ const payload = {
 
 fs.writeFileSync(outputPath, `${JSON.stringify(payload, null, 2)}\n`);
 console.log(
-  `Generated public/dicom-manifest.json (${studies.length} studies, ${instanceCount} instances; scanned ${candidateCount}, skipped ${skippedCount}).`
+  `Generated ${path.relative(rootDir, outputPath)} (${studies.length} studies, ${instanceCount} instances; scanned ${candidateCount}, skipped ${skippedCount}).`
 );
