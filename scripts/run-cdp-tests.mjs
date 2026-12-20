@@ -119,12 +119,18 @@ function availableRegressions() {
   return REGRESSIONS;
 }
 
-async function isReachable(url, timeoutMs = 3000) {
+// With `anyStatus`, any HTTP answer counts and redirects are not followed:
+// the viewer's `/` redirects, and next dev can take longer than the timeout to
+// compile the page it redirects to, which made a running viewer look absent.
+async function isReachable(url, timeoutMs = 3000, { anyStatus = false } = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    return response.ok;
+    const response = await fetch(url, {
+      signal: controller.signal,
+      redirect: anyStatus ? 'manual' : 'follow',
+    });
+    return anyStatus || response.ok;
   } catch {
     return false;
   } finally {
@@ -188,7 +194,7 @@ function findChrome() {
 }
 
 async function ensureViewer() {
-  if (await isReachable(viewerOrigin)) return 'reused';
+  if (await isReachable(viewerOrigin, 3000, { anyStatus: true })) return 'reused';
   const { hostname, port } = new URL(viewerOrigin);
   const child = startProcess('next-dev', process.execPath, [
     path.join(projectRoot, 'node_modules', 'next', 'dist', 'bin', 'next'),
