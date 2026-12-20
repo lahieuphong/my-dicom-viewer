@@ -140,9 +140,12 @@ Mode xuất `BasicViewer`, `basicViewerMode` và runtime factory. Mỗi viewer
 mount tạo một runtime riêng (`useBasicViewerRuntime`), dispose khi unmount;
 `createBasicViewerRuntime` đăng ký static data source, stack SOP handler và các
 lệnh viewport của Cornerstone extension (`registerViewportCommands`: Rotate,
-Flip, Reset View cho pane theo `viewportId`, có unit test). Toolbar chạy ba lệnh
-đó qua `runtime.commands` trên pane đang active, nên pane chính và pane phụ đi
-cùng một đường. Next.js viewer
+Flip, Invert, Reset View cho pane theo `viewportId`, có unit test). Toolbar chạy
+các lệnh đó qua `runtime.commands` trên pane đang active, nên pane chính và pane
+phụ đi cùng một đường. Trạng thái Invert trên toolbar là của pane đang active,
+đọc từ viewport (`useViewportInvert`) thay vì giữ riêng cho từng loại pane.
+Invert vẫn dùng được khi đang mở SR, như định nghĩa menu (`disabledForSR:
+false`); trước đây pane phụ khóa nó. Next.js viewer
 route import trực tiếp client entry `BasicViewer.tsx` để giữ RSC graph sạch.
 Implementation hiện tại đã nằm trong mode; đường dẫn
 `components/Viewer/Viewer.tsx` chỉ còn là compatibility facade.
@@ -323,9 +326,12 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 - Reset View phát `VIEW_RESET_EVENT` trên element của pane
   (`lib/viewer/viewportActions`). Window/Level đã lưu của pane chính
   (`useStackVoiPersistence`) và trạng thái Invert của mọi pane nghe event này,
-  thay vì toolbar tự xóa chúng cho từng loại pane. Regression `toolbar-actions`
-  kiểm Invert bỏ chọn sau reset ở cả hai pane, và Window/Level đã kéo không
-  quay lại sau Reset View rồi cuộn ảnh.
+  thay vì toolbar tự xóa chúng cho từng loại pane. Cornerstone không có event
+  cho invert, nên Invert phát `VIEW_INVERT_EVENT`; `useViewportInvert` đọc lại
+  viewport khi có event này, khi reset, và khi viewport hiện stack mới.
+  Regression `toolbar-actions` kiểm mục Invert theo pane đang active, bỏ chọn
+  sau reset ở cả hai pane, và Window/Level đã kéo không quay lại sau Reset View
+  rồi cuộn ảnh.
 - Split layout dùng `ViewportGrid`; mỗi pane phụ có lifecycle riêng trong
   `useSecondaryStackViewport`. Image Slice Sync dùng vị trí ảnh từ manifest cho
   series chưa load (`lib/cornerstone/imageSliceSync`). Hai pane khác frame of
@@ -380,12 +386,11 @@ Còn lại:
 - `ViewportService` chưa có: hai hook dùng chung mount, hàng đợi tải và
   `showPaneStack`, nhưng mỗi hook vẫn tự giữ state của pane (loading, lỗi,
   frame hiện tại, stack đã gắn). Cần gom chúng sau một service.
-- Phase 1: runtime đã được dùng, nhưng mới cho Rotate, Flip và Reset View.
-  Invert (pane chính giữ trạng thái UI trong `useInvert`), cine, chọn tool và
-  các lệnh còn lại của schema (`viewport.setImageIndex`, `measurement.jumpTo`,
-  `viewport.capture`) chưa đi qua command; display set và measurement service
-  của runtime chưa có consumer.
-- Phase 3–4: `BasicViewerImplementation.tsx` (531 dòng) còn giữ hàng đợi chọn
+- Phase 1: runtime đã được dùng cho các thao tác xem của toolbar (Rotate,
+  Flip, Invert, Reset View). Cine, chọn tool và các lệnh còn lại của schema
+  (`viewport.setImageIndex`, `measurement.jumpTo`, `viewport.capture`) chưa đi
+  qua command; display set và measurement service của runtime chưa có consumer.
+- Phase 3–4: `BasicViewerImplementation.tsx` (522 dòng) còn giữ hàng đợi chọn
   measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
   dòng) vẫn là một hook. Nếu đường stack đang hiện bỏ qua ảnh đã hiện, đường
   stack khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho
