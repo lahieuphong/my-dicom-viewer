@@ -11,7 +11,7 @@ import {
 
 import {
   listPanelMeasurements,
-  notifyStudyReportSkipped,
+  notifyStudyReportsSkipped,
   resolveSeriesFromImageId as resolveSeriesUIDFromImageId,
   selectDefaultSeriesUID,
   useBasicViewerRuntime,
@@ -303,7 +303,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     setAllMeasurements,
     refreshMeasurements,
     studyReports,
-    onStudyReportSkipped: notifyStudyReportSkipped,
+    onStudyReportsSkipped: notifyStudyReportsSkipped,
     setLoadedSrList,
     studyUID,
     trackedSeriesUID,

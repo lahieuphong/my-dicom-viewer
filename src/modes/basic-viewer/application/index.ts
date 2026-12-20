@@ -33,7 +33,7 @@ export type { MeasurementRemovalSteps } from './measurementRemoval';
 export { useStudyMeta } from './useStudyMeta';
 export { useMeasurementList } from './useMeasurementList';
 export {
-  notifyStudyReportSkipped,
+  notifyStudyReportsSkipped,
   useStructuredReports,
 } from './useStructuredReports';
 export { useCinePlayback, useViewportFrameNavigation } from './useViewportFrame';

@@ -4,12 +4,10 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
-import {
-  studyReportFailure,
-  type StudyReport,
-  type StudyReportFailure,
-} from '@/extensions/dicom-sr';
+import { studyReportFailure, type SkippedStudyReport } from '@/extensions/dicom-sr';
 import type { LocalStructuredReport } from '@/platform/core';
+
+import { describeSkippedStudyReports } from './studyReportNotice';
 
 /**
  * The SRs of the study (those already in it and those made in this session)
@@ -28,18 +26,14 @@ export function useStructuredReports(studyUID: string) {
   return { loadedSrList, setLoadedSrList, activeSrId, setActiveSrId };
 }
 
-const STUDY_REPORT_FAILURE_MESSAGES: Record<StudyReportFailure, string> = {
-  unavailable: 'Không tải được tệp SR.',
-  'other-study': 'SR thuộc một study khác.',
-  unsupported: 'Viewer chỉ mở được SR báo cáo đo đạc (TID 1500).',
-  'no-source-series': 'Không có series ảnh nào trong study chứa đủ các ảnh mà SR tham chiếu.',
-  unreadable: 'Không đọc được các phép đo trong SR.',
-};
-
-/** Tells the user that an SR of the study is left out of the SR list. */
-export function notifyStudyReportSkipped(report: StudyReport, error: unknown): void {
-  toast.warning(`Không mở được SR "${report.label}"`, {
-    id: `study-report-skipped:${report.id}`,
-    description: STUDY_REPORT_FAILURE_MESSAGES[studyReportFailure(error)],
-  });
+/** Tells the user which SRs of the study are left out of the SR list. */
+export function notifyStudyReportsSkipped(skipped: readonly SkippedStudyReport[]): void {
+  const { title, description } = describeSkippedStudyReports(
+    skipped.map(({ report, error }) => ({
+      label: report.label,
+      failure: studyReportFailure(error),
+    }))
+  );
+  // One toast at a time: the warning for another study replaces this one.
+  toast.warning(title, { id: 'study-reports-skipped', description });
 }

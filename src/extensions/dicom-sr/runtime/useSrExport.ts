@@ -24,7 +24,7 @@ import {
   StaleMeasurementSnapshotError,
 } from './measurementSnapshot';
 import type { StudyReport } from './reportSource';
-import { loadStudyReport } from './studyReports';
+import { loadStudyReport, type SkippedStudyReport } from './studyReports';
 
 type SeriesMapEntry = {
   files: string[];
@@ -59,8 +59,11 @@ type UseSrExportDeps = {
   refreshMeasurements?: () => void;
   /** SR files already in the study; hydrated and listed once per study. */
   studyReports?: readonly StudyReport[];
-  /** Called for a study report that cannot be read or shown. */
-  onStudyReportSkipped?: (report: StudyReport, error: unknown) => void;
+  /**
+   * Called once the study's reports have loaded, with those that cannot be
+   * read or shown, so the user is told about them together.
+   */
+  onStudyReportsSkipped?: (skipped: SkippedStudyReport[]) => void;
   setLoadedSrList: (
     updater: (
       previous: LocalStructuredReport[]
@@ -152,7 +155,7 @@ export function useSrExport({
   setAllMeasurements,
   refreshMeasurements,
   studyReports = NO_STUDY_REPORTS,
-  onStudyReportSkipped,
+  onStudyReportsSkipped,
   setLoadedSrList,
   studyUID,
   trackedSeriesUID,
@@ -295,10 +298,12 @@ export function useSrExport({
   );
 
   // Reports already in the study are listed and hydrated like the ones
-  // created here, once per study; one that cannot be read is skipped.
+  // created here, once per study; those that cannot be read are skipped and
+  // reported together once every report has loaded.
   useEffect(() => {
     if (Object.keys(mergedSeriesMap).length === 0) return;
     const expectedGeneration = lifecycleGenerationRef.current;
+    const loads: Promise<SkippedStudyReport | null>[] = [];
     for (const report of studyReports) {
       // Right after a study switch this render still holds the previous
       // study's reports.
@@ -306,8 +311,8 @@ export function useSrExport({
       if (requestedStudyReportsRef.current.has(report.id)) continue;
       requestedStudyReportsRef.current.add(report.id);
 
-      void loadStudyReport({ report, seriesMap: mergedSeriesMap, viewportId })
-        .then((loaded) => {
+      const load = loadStudyReport({ report, seriesMap: mergedSeriesMap, viewportId })
+        .then((loaded): null => {
           registerLocalReport(
             {
               dataset: loaded.dataset,
@@ -325,16 +330,24 @@ export function useSrExport({
             nextSrSeriesNumberRef.current,
             Number(loaded.dataset.SeriesNumber ?? 0) + 1
           );
+          return null;
         })
         .catch((error) => {
-          if (lifecycleGenerationRef.current !== expectedGeneration) return;
+          if (lifecycleGenerationRef.current !== expectedGeneration) return null;
           console.warn(`[SR] Skipped the study report ${report.label}:`, error);
-          onStudyReportSkipped?.(report, error);
+          return { report, error };
         });
+      loads.push(load);
     }
+    if (loads.length === 0) return;
+    void Promise.all(loads).then((results) => {
+      if (lifecycleGenerationRef.current !== expectedGeneration) return;
+      const skipped = results.filter((result) => result !== null);
+      if (skipped.length > 0) onStudyReportsSkipped?.(skipped);
+    });
   }, [
     mergedSeriesMap,
-    onStudyReportSkipped,
+    onStudyReportsSkipped,
     registerLocalReport,
     studyReports,
     studyUID,

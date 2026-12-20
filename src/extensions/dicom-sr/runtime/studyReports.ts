@@ -34,6 +34,9 @@ class StudyReportError extends Error {
   }
 }
 
+/** A study report left out of the SR list, and why. */
+export type SkippedStudyReport = { report: StudyReport; error: unknown };
+
 export function studyReportFailure(error: unknown): StudyReportFailure {
   return error instanceof StudyReportError ? error.failure : 'unreadable';
 }

@@ -12,6 +12,7 @@ export {
 } from './runtime';
 export type {
   CreateSRRequest,
+  SkippedStudyReport,
   SRMeasurement,
   StudyReport,
   StudyReportFailure,

@@ -11,4 +11,8 @@ export {
   type StudyReport,
   type StudyReportSeriesSource,
 } from './reportSource';
-export { studyReportFailure, type StudyReportFailure } from './studyReports';
+export {
+  studyReportFailure,
+  type SkippedStudyReport,
+  type StudyReportFailure,
+} from './studyReports';
