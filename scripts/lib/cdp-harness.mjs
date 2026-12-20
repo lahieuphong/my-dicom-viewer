@@ -385,6 +385,20 @@ export function gridViewportIds(rows, columns) {
   );
 }
 
+/**
+ * The primary pane displays its rendered image and the measurement tools
+ * accept input: what the standalone SR scripts wait for before drawing.
+ */
+export function viewerReadyForMeasurementExpression() {
+  return `(() => {
+    const [primary] = ${paneStatesExpression([PRIMARY_VIEWPORT_ID])};
+    const trigger = document.querySelector('[data-testid="measurement-tools-menu-trigger"]');
+    return document.readyState === 'complete' &&
+      primary?.status === 'rendered' && Boolean(primary.displayed) &&
+      Boolean(trigger) && !trigger.disabled;
+  })()`;
+}
+
 export async function waitForPrimaryViewport(page) {
   await page.waitFor(
     `document.readyState === 'complete' &&

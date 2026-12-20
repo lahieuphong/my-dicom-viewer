@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { MENU_READY_EXPRESSION } from './lib/cdp-harness.mjs';
+import {
+  MENU_READY_EXPRESSION,
+  viewerReadyForMeasurementExpression,
+} from './lib/cdp-harness.mjs';
 
 const studyUID =
   '1.3.6.1.4.1.14519.5.2.1.1188.4001.866856253970500879015300047605';
@@ -328,7 +331,7 @@ await waitFor(
   `document.readyState === 'complete' && !!document.querySelector('canvas')`,
   30000
 );
-await new Promise((resolve) => setTimeout(resolve, 6000));
+await waitFor(viewerReadyForMeasurementExpression(), 45000);
 await clickElement(
   `document.querySelector('[data-testid="measurement-tools-menu-trigger"]')`
 );
