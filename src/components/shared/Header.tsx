@@ -23,6 +23,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
+import { useBackNavigation } from './useBackNavigation';
 
 export interface SharedHeaderProps {
   showBackButton?: boolean;
@@ -47,6 +48,7 @@ export default function SharedHeader({
   const { username, logout } = useAuth(); // ✅ Dùng context
   const { theme, setTheme } = useTheme();
   const [isPending, startTransition] = useTransition();
+  const { isGoingBack, goBack } = useBackNavigation();
 
   const handleLogin = () => {
     startTransition(() => {
@@ -68,7 +70,9 @@ export default function SharedHeader({
 
   return (
     <>
-      {isPending && <Loading fullScreen message="Đang xử lý, vui lòng chờ..." />}
+      {(isPending || isGoingBack) && (
+        <Loading fullScreen message="Đang xử lý, vui lòng chờ..." />
+      )}
       <header className="bg-card border-b border-border w-full">
         <div className="max-w-full h-14 flex items-center justify-between px-4 md:px-4 lg:px-6 gap-4">
           {/* LEFT SECTION */}
@@ -76,7 +80,7 @@ export default function SharedHeader({
             {showBackButton && (
               <Button
                 variant="ghost"
-                onClick={() => router.back()}
+                onClick={goBack}
                 className="header-btn flex-shrink-0 border border-border rounded-md p-2 text-sm transition-colors"
               >
                 <i className="fas fa-arrow-left" />
