@@ -140,16 +140,18 @@ một toast cảnh báo nêu tên chúng cùng lý do, mỗi lý do một lần
 
 Mode xuất `BasicViewer`, `basicViewerMode` và runtime factory. Mỗi viewer
 mount tạo một runtime riêng (`useBasicViewerRuntime`), dispose khi unmount;
-`createBasicViewerRuntime` đăng ký static data source, stack SOP handler và các
-lệnh viewport của Cornerstone extension (`registerViewportCommands`: Rotate,
-Flip, Invert, Reset View và `viewport.setImageIndex` cho pane theo
-`viewportId`, có unit test). Toolbar chạy bốn lệnh đầu qua `runtime.commands`
-trên pane đang active, nên pane chính và pane phụ đi cùng một đường. Thanh cuộn
-của mọi pane chuyển ảnh qua cùng một hàm (`lib/viewer/imageNavigation`:
-`jumpToSlice`, dự phòng `setImageIdIndex`), hàm mà `viewport.setImageIndex`
-cũng dùng; thanh cuộn vẫn gọi hàm trực tiếp vì frame hiện tại của pane còn nằm
-trong hook của pane. Trạng thái Invert trên toolbar là của pane đang active,
-đọc từ viewport (`useViewportInvert`) thay vì giữ riêng cho từng loại pane.
+`createBasicViewerRuntime` đăng ký static data source, stack SOP handler,
+viewport service của Cornerstone extension (`StackViewportService`, xem Tiến
+độ) và các lệnh viewport (`registerViewportCommands`: Rotate, Flip, Invert,
+Reset View và `viewport.setImageIndex` cho pane theo `viewportId`, có unit
+test). Toolbar chạy bốn lệnh đầu qua `runtime.commands` trên pane đang active,
+nên pane chính và pane phụ đi cùng một đường. Thanh cuộn của mọi pane gọi
+`viewport.setImageIndex`: với pane phụ, lệnh đi qua viewport service để
+snapshot của pane đổi theo; với pane chính (service chưa sở hữu), lệnh chuyển
+ảnh trực tiếp. Cả hai cuối cùng dùng cùng một hàm
+(`lib/viewer/imageNavigation`: `jumpToSlice`, dự phòng `setImageIdIndex`).
+Trạng thái Invert trên toolbar là của pane đang active, đọc từ viewport
+(`useViewportInvert`) thay vì giữ riêng cho từng loại pane.
 Invert vẫn dùng được khi đang mở SR, như định nghĩa menu (`disabledForSR:
 false`); trước đây pane phụ khóa nó. Next.js viewer
 route import trực tiếp client entry `BasicViewer.tsx` để giữ RSC graph sạch.
@@ -255,6 +257,15 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 - Preflight của harness thử lại tối đa ba lần khi viewer chưa trả lời trong
   15 s (`next dev` đang compile hoặc máy đang bận), thay vì fail regression;
   viewer trả lỗi HTTP thì vẫn fail ngay.
+- Khi một regression fail, harness in thêm ngay dưới dòng lỗi: trang đã mở bao
+  lâu và document của nó bao nhiêu tuổi (document trẻ hơn nhiều nghĩa là trang
+  đã reload), các message `[HMR]`, `[Fast Refresh]` và `[viewer]` trên console
+  (mỗi lần tải document có một `[HMR] connected`; viewer log `[viewer]` trước
+  khi tự reload vì worker decode lỗi), và lỗi runtime của trang. Một lần
+  `resize` fail trên SwiftShader (pane 2 mất, primary rộng 1100 px và fit như bố
+  cục 1×1, tức cả viewer đã về trạng thái ban đầu sau khi đã hiện đủ 1×2) không
+  chẩn đoán được vì thiếu các thông tin này; sáu lần chạy lại trên SwiftShader
+  không tái hiện.
 - Cornerstone tools coi lần nhả chuột trong vòng 200 ms sau khi nhấn là click
   (`MOUSE_CLICK`), không phải `MOUSE_UP`. `page.drag` của harness nhanh hơn thế;
   bước nào cần `MOUSE_UP` (pane chính chỉ nhớ Window/Level khi nhả chuột) phải
@@ -278,9 +289,24 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 
 ## Tiến độ
 
-**Phase 2 (viewport ownership)** đã xong một phần ở pane chính, nhưng
-`ViewportService` chưa được implement:
+**Phase 2 (viewport ownership)**: pane phụ đã thuộc `ViewportService`, pane
+chính chưa:
 
+- `StackViewportService` (`extensions/cornerstone/viewport`, có unit test) là
+  implementation của contract `ViewportService` cho các pane phụ. Nó enable và
+  disable viewport trên engine dùng chung, tải từng display set một vào mỗi pane
+  (lần tải mới hủy lần trước, unmount hủy lần đang chạy), xếp thứ tự phần render
+  cuối giữa các pane (trước đây là một hàng đợi cấp module), và giữ snapshot của
+  mỗi pane: trạng thái (`mounting`, rồi `ready`, `loading` hoặc `error`),
+  element đã mount (`mountTarget`), display set, ảnh hiện tại và lý do lỗi
+  (`StackViewportError`: `mount`, `empty`, `load`, `render`). Ảnh hiện tại đi
+  theo `STACK_NEW_IMAGE`, nên Image Slice Sync và wheel cũng cập nhật snapshot.
+  `useSecondaryStackViewport` chỉ còn mount element, gọi `setDisplaySet` khi
+  đổi series, đọc snapshot qua `useViewportSnapshot` (`useSyncExternalStore`)
+  và đổi lý do lỗi thành câu tiếng Việt. Service thuộc runtime nên dispose cùng
+  viewer; vì runtime chỉ có sau lần render đầu, pane phụ chờ tới lúc đó mới
+  mount. Regression `pane-tools` kiểm phím End/Home trên thanh cuộn của pane B
+  chuyển pane B tới ảnh cuối rồi ảnh đầu mà pane chính đứng yên.
 - `useRenderingEngine` là owner duy nhất của `StackViewport.setStack` ở pane
   chính. Đường attach dự phòng (`attachDisplaySet`, `ensureStackOnViewport`,
   watchdog, wrapper `setImageId`), guard "cooldown sau thao tác người dùng" và
@@ -342,15 +368,16 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   Regression `toolbar-actions` kiểm mục Invert theo pane đang active, bỏ chọn
   sau reset ở cả hai pane, và Window/Level đã kéo không quay lại sau Reset View
   rồi cuộn ảnh.
-- Split layout dùng `ViewportGrid`; mỗi pane phụ có lifecycle riêng trong
-  `useSecondaryStackViewport`. Image Slice Sync dùng vị trí ảnh từ manifest cho
-  series chưa load (`lib/cornerstone/imageSliceSync`). Hai pane khác frame of
-  reference giữ khoảng cách giữa hai lát đang hiện lúc bật sync, hoặc lúc một
-  pane đổi stack (`crossFrameRegistry`, có unit test); tắt hay bật lại sync thì
-  ghép lại từ đầu. `calculateViewportsSpatialRegistration` của Cornerstone 3.33
-  tra `imagePlaneModule` theo index lát thay vì image ID nên không bao giờ đăng
-  ký được, và trước đây pane kia đứng yên. Regression `slice-sync-frames` kiểm
-  việc này trên hai series khác frame of reference của study tổng hợp.
+- Split layout dùng `ViewportGrid`; lifecycle của mỗi pane phụ thuộc
+  `StackViewportService` của runtime. Image Slice Sync dùng vị trí ảnh từ
+  manifest cho series chưa load (`lib/cornerstone/imageSliceSync`). Hai pane
+  khác frame of reference giữ khoảng cách giữa hai lát đang hiện lúc bật sync,
+  hoặc lúc một pane đổi stack (`crossFrameRegistry`, có unit test); tắt hay
+  bật lại sync thì ghép lại từ đầu. `calculateViewportsSpatialRegistration`
+  của Cornerstone 3.33 tra `imagePlaneModule` theo index lát thay vì image ID
+  nên không bao giờ đăng ký được, và trước đây pane kia đứng yên. Regression
+  `slice-sync-frames` kiểm việc này trên hai series khác frame of reference
+  của study tổng hợp.
 
 **Phase 3–4** đã bắt đầu: `basic-viewer/application` có thêm các phần thuần
 hoặc độc lập với Cornerstone, tách ra từ `BasicViewerImplementation.tsx`:
@@ -393,15 +420,18 @@ Chỉ đường stack khác đặt điều hướng đang chờ; đường stack
 
 Còn lại:
 
-- `ViewportService` chưa có: hai hook dùng chung mount, hàng đợi tải và
-  `showPaneStack`, nhưng mỗi hook vẫn tự giữ state của pane (loading, lỗi,
-  frame hiện tại, stack đã gắn). Cần gom chúng sau một service.
+- Pane chính chưa thuộc `StackViewportService`: `useRenderingEngine` vẫn tự
+  giữ viewport, stack đã gắn (`attachedStack`), ảnh bắt đầu theo navigation đang
+  chờ và frame hiện tại (gộp theo animation frame, dừng khi cine chạy). Khi
+  chuyển nó vào service thì `viewport.setImageIndex` bỏ được đường chuyển ảnh
+  trực tiếp.
 - Phase 1: runtime đã được dùng cho các thao tác xem của toolbar (Rotate,
-  Flip, Invert, Reset View). `viewport.setImageIndex` đã có handler nhưng chưa
-  có UI nào gọi. Cine, chọn tool, `measurement.jumpTo` và `viewport.capture`
-  chưa đi qua command; display set và measurement service của runtime chưa có
-  consumer.
-- Phase 3–4: `BasicViewerImplementation.tsx` (522 dòng) còn giữ hàng đợi chọn
+  Flip, Invert, Reset View), cho thanh cuộn của mọi pane
+  (`viewport.setImageIndex`) và cho lifecycle của pane phụ (viewport service).
+  Cine, chọn tool, `measurement.jumpTo` và `viewport.capture` chưa đi qua
+  command; display set service (pane phụ tự dựng display set từ series) và
+  measurement service của runtime chưa có consumer.
+- Phase 3–4: `BasicViewerImplementation.tsx` (526 dòng) còn giữ hàng đợi chọn
   measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
   dòng) vẫn là một hook. Nếu đường stack đang hiện bỏ qua ảnh đã hiện, đường
   stack khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho
