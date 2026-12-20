@@ -15,6 +15,14 @@ export {
 export { useViewportAutoFitOnResize } from '@/hooks/useViewportAutoFitOnResize';
 export { useStackVoiPersistence } from '@/hooks/useStackVoiPersistence';
 
+export { createStackViewportService } from './createStackViewportService';
+export { StackViewportError, StackViewportService } from './stackViewportService';
+export type {
+  StackViewportFailure,
+  StackViewportSnapshot,
+} from './stackViewportService';
+export { useViewportSnapshot } from './useViewportSnapshot';
+
 export { registerImagePositions } from '@/lib/cornerstone/imageSliceSync';
 export { createDisplaySetFromSeries } from '@/lib/viewer/displaySet';
 export type { DisplaySet } from '@/lib/viewer/displaySet';

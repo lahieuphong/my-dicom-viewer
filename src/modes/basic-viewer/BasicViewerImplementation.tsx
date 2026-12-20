@@ -151,9 +151,15 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     getInitialImageIndex: getPendingNavigationIndex,
   });
 
+  // The toolbar's view actions (Reset View, Rotate, Flip, Invert) and the
+  // scrollbars run through the runtime's commands on any pane; its viewport
+  // service owns the grid's secondary panes.
+  const runtime = useBasicViewerRuntime();
+
   const handleViewportFrameChange = useViewportFrameNavigation({
-    viewportEl,
+    viewportId: VIEWPORT_ID,
     viewportInstance,
+    viewportCommands: runtime?.commands ?? null,
     isPlaying,
     setCurrentFrame,
   });
@@ -188,10 +194,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     stackKey: selectedSeries,
   });
 
-
-  // The toolbar's view actions (Reset View, Rotate, Flip, Invert) run
-  // through the runtime's commands on whichever pane is active.
-  const runtime = useBasicViewerRuntime();
   // useViewerLayout: quản lý grid + collapsed state cho sidebar & measurement panel
   const {
     gridCols,
@@ -501,6 +503,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       activeTool={activeTool}
       onSelectTool={handleSelectTool}
       viewportCommands={runtime?.commands ?? null}
+      viewportService={runtime?.viewport ?? null}
       isPlaying={isPlaying}
       fps={fps}
       onPlayChange={setIsPlaying}

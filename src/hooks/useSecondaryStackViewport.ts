@@ -1,205 +1,111 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Enums as CoreEnums,
-  type RenderingEngine,
-  StackViewport,
-} from '@cornerstonejs/core';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { initCornerstone } from '@/lib/cornerstone';
+import type { CommandManager, MaybePromise, ViewportService } from '@/platform/core';
+import type { CornerstoneCommandSchema } from '@/extensions/cornerstone/commands';
 import {
-  getRenderingEngine,
-  RENDERER_ID,
-} from '@/lib/cornerstone/renderer';
+  StackViewportError,
+  type StackViewportFailure,
+} from '@/extensions/cornerstone/viewport/stackViewportService';
+import { useViewportSnapshot } from '@/extensions/cornerstone/viewport/useViewportSnapshot';
 import { useStackScrollWheel } from '@/hooks/useStackScrollWheel';
-import { createCancellingQueue } from '@/lib/utils/asyncQueues';
-import { imageIndexForFrame, showViewportImage } from '@/lib/viewer/imageNavigation';
-import { showPaneStack } from '@/lib/viewer/paneStack';
-import {
-  mountStackViewport,
-  unmountStackViewport,
-} from '@/lib/viewer/stackViewportLifecycle';
+import { imageIndexForFrame } from '@/lib/viewer/imageNavigation';
 
 type UseSecondaryStackViewportOptions = {
   viewportId: string;
   imageIds: readonly string[];
   stackKey: string;
+  /** The viewer's viewport service; null until the viewer's runtime exists. */
+  viewportService: ViewportService<HTMLDivElement> | null;
+  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
 };
 
-// ContextPoolRenderingEngine renders every viewport through a shared pool of
-// WebGL contexts. Keep only the bounded final-render phase ordered; DICOM
-// loading must remain independent so one slow request cannot block every pane.
-let secondaryViewportRenderQueue: Promise<void> = Promise.resolve();
+const PANE_ERROR_MESSAGES: Record<StackViewportFailure, string> = {
+  mount: 'Không thể khởi tạo viewport phụ.',
+  empty: 'Series này không có ảnh DICOM để hiển thị.',
+  load: 'Không thể tải stack DICOM.',
+  render: 'Ảnh chưa render hoàn tất. Vui lòng thử lại bố cục.',
+};
 
-function enqueueSecondaryViewportRender(render: () => Promise<boolean>) {
-  const rendered = secondaryViewportRenderQueue.then(render);
-  secondaryViewportRenderQueue = rendered.then(
-    () => {},
-    () => {}
-  );
-  return rendered;
+function paneErrorMessage(error: unknown) {
+  return error instanceof StackViewportError
+    ? PANE_ERROR_MESSAGES[error.reason]
+    : PANE_ERROR_MESSAGES.load;
+}
+
+// The service reports a pane's failures in its snapshot.
+function ignoreRejection(result: MaybePromise<unknown>) {
+  void Promise.resolve(result).catch(() => {});
 }
 
 /**
- * Owns one additional stack viewport without touching the legacy primary
- * viewport. All panes share the same RenderingEngine and ToolGroup, which is
- * what lets Cornerstone tools and Image Slice Sync work across the grid.
+ * One additional stack pane of the grid, owned by the viewer's viewport
+ * service: this hook mounts the pane's element, shows the series in it and
+ * reads its loading state, failure and current image from the service. The
+ * scrollbar moves it through the `viewport.setImageIndex` command.
  */
 export function useSecondaryStackViewport({
   viewportId,
   imageIds,
   stackKey,
+  viewportService,
+  viewportCommands,
 }: UseSecondaryStackViewportOptions) {
   const elementRef = useRef<HTMLDivElement | null>(null);
-  const [viewport, setViewport] = useState<StackViewport | null>(null);
-  const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
-  const [currentFrame, setCurrentFrame] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [imageAvailable, setImageAvailable] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // One stack load at a time; a new stack cancels the load before it.
-  const [stackQueue] = useState(createCancellingQueue);
+  const snapshot = useViewportSnapshot(viewportService, viewportId);
+  const viewportEl = snapshot?.mountTarget ?? null;
+  // The series map rebuilds the array without changing its images, so the
+  // stack reloads on a change of images, not of array.
   const imageIdsSignature = useMemo(() => imageIds.join('\u001f'), [imageIds]);
 
   useEffect(() => {
-    let cancelled = false;
-    let mounted: { engine: RenderingEngine; element: HTMLDivElement } | null =
-      null;
-
-    void (async () => {
-      try {
-        await initCornerstone();
-        if (cancelled) return;
-
-        const element = elementRef.current;
-        if (!element) return;
-
-        const engine = getRenderingEngine(RENDERER_ID);
-        // Set first, so cleanup also undoes a mount that threw halfway.
-        mounted = { engine, element };
-        const stackViewport = mountStackViewport(engine, viewportId, element);
-
-        setViewport(stackViewport);
-        setViewportEl(element);
-      } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Không thể khởi tạo viewport phụ.'
-          );
-          setLoading(false);
-        }
-      }
-    })();
-
+    const element = elementRef.current;
+    if (!viewportService || !element) return;
+    ignoreRejection(viewportService.mount({ viewportId, mountTarget: element }));
     return () => {
-      cancelled = true;
-      if (mounted) {
-        unmountStackViewport(mounted.engine, viewportId, mounted.element);
-      }
-      setViewport(null);
-      setViewportEl(null);
+      ignoreRejection(viewportService.unmount(viewportId));
     };
-  }, [viewportId]);
+  }, [viewportId, viewportService]);
 
   useEffect(() => {
-    if (!viewport) return;
-    const normalizedImageIds = Array.from(imageIds);
-    setLoading(true);
-    setImageAvailable(false);
-    setError(null);
-    setCurrentFrame(1);
-
-    void stackQueue.run(async (isCancelled) => {
-      try {
-        if (normalizedImageIds.length === 0) {
-          throw new Error('Series này không có ảnh DICOM để hiển thị.');
-        }
-
-        const shown = await showPaneStack({
-          viewport,
-          viewportId,
-          imageIds: normalizedImageIds,
-          index: 0,
-          isCancelled,
-          renderPhase: enqueueSecondaryViewportRender,
-        });
-        if (!shown) return;
-        if (shown.outcome === 'failed') {
-          throw new Error('Không thể tải stack DICOM.');
-        }
-        if (!shown.rendered) {
-          throw new Error(
-            'Ảnh chưa render hoàn tất. Vui lòng thử lại bố cục.'
-          );
-        }
-
-        setCurrentFrame((viewport.getCurrentImageIdIndex?.() ?? 0) + 1);
-        setImageAvailable(true);
-        setLoading(false);
-      } catch (cause) {
-        if (!isCancelled()) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Không thể tải stack DICOM.'
-          );
-          setLoading(false);
-        }
-      }
-    });
-
-    return () => {
-      stackQueue.cancel();
-    };
-  }, [imageIdsSignature, stackKey, stackQueue, viewport, viewportId]);
-
-  useEffect(() => {
-    if (!viewportEl) return;
-
-    const handleNewImage = (event: Event) => {
-      const imageIdIndex = (
-        event as CustomEvent<{ imageIdIndex?: number }>
-      ).detail?.imageIdIndex;
-      const nextIndex = Number.isInteger(imageIdIndex)
-        ? Number(imageIdIndex)
-        : viewport?.getCurrentImageIdIndex?.();
-      if (Number.isInteger(nextIndex)) setCurrentFrame(Number(nextIndex) + 1);
-    };
-
-    viewportEl.addEventListener(
-      CoreEnums.Events.STACK_NEW_IMAGE,
-      handleNewImage as EventListener
+    if (!viewportService || !viewportEl) return;
+    ignoreRejection(
+      viewportService.setDisplaySet(viewportId, {
+        displaySetInstanceUID: stackKey,
+        seriesInstanceUID: stackKey,
+        imageIds: Array.from(imageIds),
+        initialImageIdIndex: 0,
+      })
     );
-    return () => {
-      viewportEl.removeEventListener(
-        CoreEnums.Events.STACK_NEW_IMAGE,
-        handleNewImage as EventListener
-      );
-    };
-  }, [viewport, viewportEl]);
+  }, [imageIdsSignature, stackKey, viewportEl, viewportId, viewportService]);
 
   useStackScrollWheel(viewportEl, stackKey);
 
+  const error =
+    snapshot?.status === 'error' ? paneErrorMessage(snapshot.error) : null;
+  const imageAvailable =
+    snapshot?.status === 'ready' &&
+    snapshot.displaySet?.displaySetInstanceUID === stackKey;
+  const imageCount = snapshot?.imageCount ?? 0;
+
   const onFrameChange = useCallback(
     async (frameOneBased: number) => {
-      const targetIndex = imageIndexForFrame(imageIds.length, frameOneBased);
-      if (!viewportEl || !viewport || targetIndex === null) return false;
-
-      setCurrentFrame(targetIndex + 1);
-      return showViewportImage(viewport, targetIndex);
+      const imageIndex = imageIndexForFrame(imageCount, frameOneBased);
+      if (!viewportCommands || imageIndex === null) return false;
+      return viewportCommands.execute('viewport.setImageIndex', {
+        viewportId,
+        imageIndex,
+      });
     },
-    [imageIds.length, viewport, viewportEl]
+    [imageCount, viewportCommands, viewportId]
   );
 
   return {
     elementRef,
-    viewport,
     viewportEl,
-    currentFrame,
-    loading,
+    currentFrame: (snapshot?.imageIndex ?? 0) + 1,
+    loading: !error && !imageAvailable,
     imageAvailable,
     error,
     onFrameChange,

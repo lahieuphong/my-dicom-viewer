@@ -3,7 +3,9 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 
 import { VIEWPORT_ID } from '@/constants/viewport';
+import type { CornerstoneCommandSchema } from '@/extensions/cornerstone/commands';
 import type { ToolID } from '@/hooks/useToolManager';
+import type { CommandManager, ViewportService } from '@/platform/core';
 import type { ViewportSeriesMap } from '@/components/Viewer/Viewport/DataOverlay';
 
 import SecondaryStackViewport from './SecondaryStackViewport';
@@ -35,6 +37,8 @@ type ViewportGridProps = {
   selectedSeriesUID: string;
   activeTool: ToolID;
   interactionDisabled?: boolean;
+  viewportService: ViewportService<HTMLDivElement> | null;
+  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
 };
 
 export default function ViewportGrid({
@@ -50,6 +54,8 @@ export default function ViewportGrid({
   selectedSeriesUID,
   activeTool,
   interactionDisabled = false,
+  viewportService,
+  viewportCommands,
 }: ViewportGridProps) {
   const viewportCount = getViewportCount(layout);
   const secondaryIndices = useMemo(
@@ -132,6 +138,8 @@ export default function ViewportGrid({
             interactionDisabled={interactionDisabled}
             onActivate={onActiveViewportChange}
             onSeriesChange={onViewportSeriesChange}
+            viewportService={viewportService}
+            viewportCommands={viewportCommands}
           />
         );
       })}

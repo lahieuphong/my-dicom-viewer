@@ -10,9 +10,11 @@ export type ViewportStatus =
   | 'error'
   | 'disposed';
 
-export interface ViewportSnapshot {
+export interface ViewportSnapshot<TMountTarget = unknown> {
   viewportId: ViewportId;
   status: ViewportStatus;
+  /** Where the viewport renders, once it is mounted there. */
+  mountTarget?: TMountTarget;
   displaySet?: RegisteredDisplaySet;
   imageIndex: number;
   imageCount: number;

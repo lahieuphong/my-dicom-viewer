@@ -10,7 +10,9 @@ import {
 } from 'react';
 
 import { DEFAULT_CINE_FPS } from '@/constants/cine';
-import { imageIndexForFrame, showViewportImage } from '@/lib/viewer/imageNavigation';
+import type { CornerstoneCommandSchema } from '@/extensions/cornerstone';
+import { imageIndexForFrame } from '@/lib/viewer/imageNavigation';
+import type { CommandManager } from '@/platform/core';
 
 /**
  * Whether cine plays and at which rate. handleViewportFrameIndexChange
@@ -37,7 +39,7 @@ export function useCinePlayback(setCurrentFrameBatched: (frame: number) => void)
   return { fps, setFps, isPlaying, setIsPlaying, handleViewportFrameIndexChange };
 }
 
-type FrameViewport = Parameters<typeof showViewportImage>[0] & {
+type FrameViewport = {
   getImageIds?: () => string[];
   getCurrentImageIdIndex?: () => number;
 };
@@ -45,17 +47,20 @@ type FrameViewport = Parameters<typeof showViewportImage>[0] & {
 /**
  * Keeps the frame state on the primary viewport's image (once a viewport is
  * published and whenever cine stops) and returns the handler that moves the
- * viewport to a one-based frame. The handler resolves with whether the
- * viewport moved; the frame state is put back if it did not.
+ * viewport to a one-based frame through the `viewport.setImageIndex`
+ * command. The handler resolves with whether the viewport moved; the frame
+ * state is put back if it did not.
  */
 export function useViewportFrameNavigation({
-  viewportEl,
+  viewportId,
   viewportInstance,
+  viewportCommands,
   isPlaying,
   setCurrentFrame,
 }: {
-  viewportEl: HTMLDivElement | null;
+  viewportId: string;
   viewportInstance: FrameViewport | null;
+  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
   isPlaying: boolean;
   setCurrentFrame: (frame: number) => void;
 }) {
@@ -71,7 +76,7 @@ export function useViewportFrameNavigation({
 
   return useCallback(
     async (frameOneBased: number) => {
-      if (!viewportEl || !viewportInstance) return false;
+      if (!viewportInstance || !viewportCommands) return false;
 
       const imageIds = viewportInstance.getImageIds?.() ?? [];
       const targetIndex = imageIndexForFrame(
@@ -81,7 +86,10 @@ export function useViewportFrameNavigation({
       if (targetIndex === null) return false;
 
       setCurrentFrame(targetIndex + 1);
-      if (await showViewportImage(viewportInstance, targetIndex)) return true;
+      const moved = await viewportCommands
+        .execute('viewport.setImageIndex', { viewportId, imageIndex: targetIndex })
+        .catch(() => false);
+      if (moved) return true;
 
       const currentIndex = viewportInstance.getCurrentImageIdIndex?.();
       if (typeof currentIndex === 'number' && currentIndex >= 0) {
@@ -89,6 +97,6 @@ export function useViewportFrameNavigation({
       }
       return false;
     },
-    [setCurrentFrame, viewportEl, viewportInstance]
+    [setCurrentFrame, viewportCommands, viewportId, viewportInstance]
   );
 }

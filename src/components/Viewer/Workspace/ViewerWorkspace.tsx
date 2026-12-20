@@ -21,7 +21,7 @@ import type { ToolID } from '@/hooks/useToolManager';
 import { useViewerPanelResize } from '@/hooks/useViewerPanelResize';
 import { useViewportInvert } from '@/hooks/useViewportInvert';
 import { cancelActiveAnnotationInteraction } from '@/lib/cornerstone/annotationInteraction';
-import type { CommandManager } from '@/platform/core';
+import type { CommandManager, ViewportService } from '@/platform/core';
 
 import { MeasurementPanel } from '@/components/Viewer/Measurement';
 import { SeriesSidebar } from '@/components/Viewer/Series';
@@ -91,8 +91,13 @@ type ViewerWorkspaceProps = {
   selectedMeasurementUID: string | null;
   activeTool: ToolID;
   onSelectTool: (tool: ToolID) => void;
-  /** The viewer's commands; the toolbar's view actions run on the active pane. */
+  /**
+   * The viewer's commands: the toolbar's view actions run on the active pane,
+   * the secondary panes' scrollbars move their pane.
+   */
   viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
+  /** Owns the grid's secondary panes. */
+  viewportService: ViewportService<HTMLDivElement> | null;
   isPlaying: boolean;
   fps: number;
   onPlayChange: (isPlaying: boolean) => void;
@@ -149,6 +154,7 @@ export default function ViewerWorkspace({
   activeTool,
   onSelectTool,
   viewportCommands,
+  viewportService,
   isPlaying,
   fps,
   onPlayChange,
@@ -601,6 +607,8 @@ export default function ViewerWorkspace({
                 selectedSeriesUID={selectedSeries}
                 activeTool={activeTool}
                 interactionDisabled={cineInteractionLocked}
+                viewportService={viewportService}
+                viewportCommands={viewportCommands}
                 primary={
                   <>
                     {!loadingSeries && (

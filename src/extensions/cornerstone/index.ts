@@ -23,9 +23,12 @@ export {
 
 export {
   DicomViewport,
+  StackViewportError,
+  StackViewportService,
   ViewportLoadingOverlay,
   ViewportOverlay,
   createDisplaySetFromSeries,
+  createStackViewportService,
   registerImagePositions,
   useImageReadiness,
   useRenderingEngine,
@@ -33,10 +36,13 @@ export {
   useStackVoiPersistence,
   useViewportAutoFitOnResize,
   useViewportImageReadiness,
+  useViewportSnapshot,
 } from './viewport';
 export type {
   AttachedStack,
   DisplaySet,
+  StackViewportFailure,
+  StackViewportSnapshot,
   ViewportLoadingOverlayProps,
 } from './viewport';
 

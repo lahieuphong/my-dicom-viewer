@@ -6,8 +6,8 @@ import type {
 } from '../domain';
 import type { Disposable, Dispose, MaybePromise } from './disposable';
 
-export type ViewportServiceEvent =
-  | { type: 'changed'; snapshot: ViewportSnapshot }
+export type ViewportServiceEvent<TMountTarget = unknown> =
+  | { type: 'changed'; snapshot: ViewportSnapshot<TMountTarget> }
   | { type: 'removed'; viewportId: ViewportId };
 
 export interface MountViewportOptions<TMountTarget = unknown> {
@@ -27,7 +27,8 @@ export interface ViewportService<TMountTarget = unknown> extends Disposable {
     displaySet: RegisteredDisplaySet,
     options?: SetDisplaySetOptions
   ): MaybePromise<void>;
-  setImageIndex(viewportId: ViewportId, imageIndex: number): MaybePromise<void>;
-  getSnapshot(viewportId: ViewportId): ViewportSnapshot | undefined;
-  subscribe(listener: (event: ViewportServiceEvent) => void): Dispose;
+  /** Resolves with whether the viewport moved to the image. */
+  setImageIndex(viewportId: ViewportId, imageIndex: number): MaybePromise<boolean>;
+  getSnapshot(viewportId: ViewportId): ViewportSnapshot<TMountTarget> | undefined;
+  subscribe(listener: (event: ViewportServiceEvent<TMountTarget>) => void): Dispose;
 }

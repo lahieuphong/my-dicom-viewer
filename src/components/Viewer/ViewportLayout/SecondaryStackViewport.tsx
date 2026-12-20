@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import type { CornerstoneCommandSchema } from '@/extensions/cornerstone/commands';
 import type { ToolID } from '@/hooks/useToolManager';
 import { useSecondaryStackViewport } from '@/hooks/useSecondaryStackViewport';
 import { cancelActiveAnnotationInteraction } from '@/lib/cornerstone/annotationInteraction';
 import { cn } from '@/lib/utils';
+import type { CommandManager, ViewportService } from '@/platform/core';
 import {
   DicomViewport,
   ViewportLoadingOverlay,
@@ -32,6 +34,8 @@ type SecondaryStackViewportProps = {
     ready: boolean
   ) => void;
   onSeriesChange: (viewportId: string, seriesUID: string) => void;
+  viewportService: ViewportService<HTMLDivElement> | null;
+  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
 };
 
 export default function SecondaryStackViewport({
@@ -45,6 +49,8 @@ export default function SecondaryStackViewport({
   interactionDisabled = false,
   onActivate,
   onSeriesChange,
+  viewportService,
+  viewportCommands,
 }: SecondaryStackViewportProps) {
   const [selectedSeriesUID, setSelectedSeriesUID] =
     useState(initialSeriesUID);
@@ -66,6 +72,8 @@ export default function SecondaryStackViewport({
     viewportId,
     imageIds,
     stackKey: selectedSeriesUID,
+    viewportService,
+    viewportCommands,
   });
 
   useEffect(() => {
