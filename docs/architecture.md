@@ -183,11 +183,17 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   Chrome DevTools Protocol (`scripts/run-cdp-tests.mjs`, harness chung
   `scripts/lib/cdp-harness.mjs`). Runner dùng lại viewer ở `VIEWER_ORIGIN` và
   Chrome ở `CDP_ORIGIN` nếu đang chạy; nếu không thì tự bật `next dev` và Chrome
-  (theo port của hai biến này), rồi tắt chúng khi xong. `--list` liệt kê các
+  (theo port của hai biến này), rồi tắt chúng khi xong. `next dev` của runner
+  build vào `.next-cdp` (`NEXT_DIST_DIR`, đọc trong `next.config.ts`): một
+  `yarn dev` bật trong cùng checkout lúc regression đang chạy sẽ ghi lại
+  `.next/dev` và làm trang của regression reload. `--list` liệt kê các
   regression, `--only a,b` chạy một nhóm, `--jobs N` chạy N regression cùng
   lúc (mỗi regression có browser context và thư mục download riêng). CI dùng
   `--jobs 2`: với SwiftShader, phần regression giảm từ khoảng 255 s xuống
-  133 s, còn `--jobs 3` không nhanh hơn.
+  133 s, còn `--jobs 3` không nhanh hơn. Chạy trên bản production
+  (`next build` + `next start`) cũng không nhanh hơn (133 s so với 131 s): thời
+  gian nằm ở render và decode bằng SwiftShader, không ở chế độ dev. CI vì thế
+  vẫn dùng `next dev`, để regression còn chạy React StrictMode.
 - Chrome mặc định render WebGL bằng SwiftShader (chạy được khi không có GPU,
   như trên CI). `--gpu` dùng GPU thật: nhanh hơn khoảng 3 lần và làm lộ các
   timing race mà SwiftShader che đi.
@@ -276,7 +282,10 @@ xóa, logic nằm trong hàm thuần `removeMeasurement`). Thêm vào đó là
 giữ từ snapshot của `useMeasurements`, giữ nguyên mảng cũ khi không có gì đổi),
 `useStructuredReports` (các SR tạo trong phiên và SR đang mở),
 `useCinePlayback` và `useViewportFrameNavigation` (cine, frame theo viewport và
-handler đổi frame). Danh sách của panel là hàm thuần `listPanelMeasurements`
+handler đổi frame), `useWorkspaceSeries` (series của pane đang active và các
+series đang hiện). `safeRenderViewport` dùng hàm thuần `renderViewportIfAlive`
+(`lib/viewer/safeRender`, có unit test), bỏ qua engine đã bị hủy theo
+`hasBeenDestroyed` của Cornerstone. Danh sách của panel là hàm thuần `listPanelMeasurements`
 (có unit test). Hàng đợi chọn measurement
 và việc gộp các lần xóa trùng dùng helper thuần `lib/utils/asyncQueues`. Chờ annotation xuất hiện trong state của
 Cornerstone (`ensureAnnotationAvailable`) dùng event `ANNOTATION_ADDED` thay vì
@@ -293,6 +302,8 @@ chúng. Mỗi đường còn lại có regression: `measurement-navigation` ph�
 và stack đang hiện (chỉ đổi ảnh, không `setStack`, không hiện ảnh trung gian,
 kể cả khi ảnh đã hiện sẵn); `sr-cross-series` phủ stack khác (mở SR của series A
 khi pane đang ở series B phải chỉ gọi một `setStack`, bắt đầu ngay ở ảnh đã đo).
+Chỉ đường stack khác đặt điều hướng đang chờ; đường stack đang hiện xóa nó khi
+đã tới ảnh đo.
 
 Còn lại:
 
@@ -300,14 +311,16 @@ Còn lại:
   là hai owner riêng (pane phụ tự `setStack` và có hàng đợi render riêng). Cần
   gom chúng sau một service.
 - Phase 1: `createBasicViewerRuntime` đã có, nhưng `BasicViewer` chưa dùng.
-- Phase 3–4: `BasicViewerImplementation.tsx` (579 dòng) vẫn giữ series đang
-  active và các series đang hiện của workspace, hàng đợi chọn measurement,
-  `safeRenderViewport` (cùng cờ abort khi unmount) và phần nối các hook.
-  `useMeasurementSelector` (377 dòng) vẫn là một hook. Có một lỗi giả định mà
-  regression chưa bắt được: nếu đường stack đang hiện bỏ qua ảnh đã hiện, đường
-  stack khác vẫn chọn được measurement nhưng không xóa điều hướng đang chờ. Lỗi
-  này chỉ lộ ra khi mở lại series đó từ sidebar, mà study của
-  `measurement-navigation` chỉ có một series.
+- Phase 3–4: `BasicViewerImplementation.tsx` (540 dòng) còn giữ hàng đợi chọn
+  measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
+  dòng) vẫn là một hook. Nếu đường stack đang hiện bỏ qua ảnh đã hiện, đường
+  stack khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho
+  series đang hiện; regression không bắt được, nhưng lần điều hướng sau (sidebar
+  hay measurement) luôn ghi đè nó, nên chỉ lộ ra nếu engine gắn lại đúng stack
+  đó.
+- `invert` từng fail một lần trên 16 lần chạy SwiftShader: menu Invert vẫn tắt
+  30 s trong khi ảnh đã render. Diagnostic khi timeout giờ ghi ảnh đang hiển
+  thị và ảnh hiện tại; chưa tái hiện được.
 
 ## Các phase tiếp theo
 
