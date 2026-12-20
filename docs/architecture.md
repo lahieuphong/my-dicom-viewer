@@ -221,6 +221,15 @@ Mỗi bước migration kiến trúc phải tuân thủ:
 - Harness chặn download trong browser context của nó (tạo SR sẽ tải file
   xuống), nên regression không ghi file vào thư mục download của người dùng.
   Card measurement có `aria-pressed` khi đang được chọn.
+- Dữ liệu mẫu toàn ảnh vuông và mọi cặp series cùng frame of reference, nên
+  runner tự tạo một study MR tổng hợp trước khi chạy
+  (`scripts/generate-cdp-fixtures.mjs`): series 512×256 và hai series khác
+  frame of reference, ghi vào `public/cdp-fixtures/` (gitignored) kèm manifest
+  riêng do `generate-dicom-manifest.mjs --input --output` tạo. Server chỉ thêm
+  study này khi `DICOM_FIXTURE_MANIFEST` trỏ tới manifest đó; runner đặt biến
+  này cho `next dev` nó tự bật, nên dữ liệu demo, production và `yarn dev`
+  không đổi. Khi dùng lại một viewer không có study này, runner bỏ qua các
+  regression cần nó (`rotated-fit`, `slice-sync-frames`) và in lý do.
 
 ## Tiến độ
 
@@ -263,13 +272,18 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   nguyên zoom, nên ảnh không vuông xoay 90° từng tràn ô (hoặc nhỏ hơn ô). Fit
   giờ đo phần canvas mà các góc ảnh chiếm trước và sau khi xoay
   (`lib/viewer/imageFill`, có unit test) rồi chỉnh `parallelScale` để ảnh xoay
-  chiếm ô như ảnh chưa xoay. Dữ liệu mẫu toàn ảnh vuông, nên phần này chỉ được
-  kiểm bằng probe CDP với stack tổng hợp 512×256, 256×512 và 300×700. Phần hình
+  chiếm ô như ảnh chưa xoay. Rotate trên một view chưa bị người dùng pan/zoom
+  cũng fit lại theo cách đó; view đã pan/zoom thì giữ nguyên zoom. Regression
+  `rotated-fit` kiểm cả hai trên series 512×256 của study tổng hợp. Phần hình
   học giữ khung hình khi resize (`lib/viewer/resizeGeometry`) là hàm thuần và
   có unit test.
-- Cả hai pane đặt stack qua `attachStack` (`lib/viewer/stackAttach`, có unit
-  test): giữ stack đang hiện, resize engine khi cần trước `setStack`, reset
-  camera, thử lại tối đa hai lần và dừng khi lần tải đã bị hủy.
+- Cả hai pane hiện stack qua cùng một đường: `createCancellingQueue`
+  (`lib/utils/asyncQueues`) chạy từng lần tải một và hủy các lần trước khi có
+  lần mới, còn `showPaneStack` (`lib/viewer/paneStack`) gọi `attachStack`
+  (`lib/viewer/stackAttach`: giữ stack đang hiện, resize engine khi cần trước
+  `setStack`, reset camera, thử lại tối đa hai lần, dừng khi bị hủy) rồi render
+  tới khi Cornerstone báo đã vẽ. Pane chính vì vậy không còn gọi `setStack`
+  chồng lên lần tải trước. Cả ba phần đều có unit test.
 - Sau `setStack`, mọi pane (chính và phụ) render qua cùng một helper
   `renderViewportUntilReady` (`lib/viewer/renderUntilReady`): render, chờ
   `IMAGE_RENDERED`, retry với độ trễ tăng dần. Vòng poll 120 ms của pane chính
@@ -281,9 +295,8 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   pane đổi stack (`crossFrameRegistry`, có unit test); tắt hay bật lại sync thì
   ghép lại từ đầu. `calculateViewportsSpatialRegistration` của Cornerstone 3.33
   tra `imagePlaneModule` theo index lát thay vì image ID nên không bao giờ đăng
-  ký được, và trước đây pane kia đứng yên. Không study mẫu nào có hai series
-  khác frame of reference, nên regression `slice-sync` cho pane B báo một frame
-  of reference khác.
+  ký được, và trước đây pane kia đứng yên. Regression `slice-sync-frames` kiểm
+  việc này trên hai series khác frame of reference của study tổng hợp.
 
 **Phase 3–4** đã bắt đầu: `basic-viewer/application` có thêm các phần thuần
 hoặc độc lập với Cornerstone, tách ra từ `BasicViewerImplementation.tsx`:
@@ -325,9 +338,9 @@ Chỉ đường stack khác đặt điều hướng đang chờ; đường stack
 
 Còn lại:
 
-- `ViewportService` chưa có: hai hook dùng chung helper mount, attach
-  (`attachStack`) và render nhưng vẫn là hai owner riêng, mỗi hook tự theo dõi
-  lần tải nào đã bị hủy. Cần gom chúng sau một service.
+- `ViewportService` chưa có: hai hook dùng chung mount, hàng đợi tải và
+  `showPaneStack`, nhưng mỗi hook vẫn tự giữ state của pane (loading, lỗi,
+  frame hiện tại, stack đã gắn). Cần gom chúng sau một service.
 - Phase 1: `createBasicViewerRuntime` đã có, nhưng `BasicViewer` chưa dùng.
 - Phase 3–4: `BasicViewerImplementation.tsx` (540 dòng) còn giữ hàng đợi chọn
   measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
