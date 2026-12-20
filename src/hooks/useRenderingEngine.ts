@@ -6,17 +6,12 @@ import { Enums as CoreEnums } from '@cornerstonejs/core';
 import { initCornerstone } from '@/lib/cornerstone';
 import { getRenderingEngine, RENDERER_ID } from '@/lib/cornerstone/renderer';
 import { VIEWPORT_ID } from '@/constants/viewport';
-import { ATTEMPTS_ENGINE } from '@/lib/viewer/constants';
-import { areImageStacksEqual } from '@/lib/cornerstone/helpers';
-import { resizeEngineIfNeeded } from '@/lib/viewer/fitViewport';
 import { renderViewportUntilReady } from '@/lib/viewer/renderUntilReady';
+import { attachStack } from '@/lib/viewer/stackAttach';
 import {
   mountStackViewport,
   unmountStackViewport,
 } from '@/lib/viewer/stackViewportLifecycle';
-import { resetViewportCamera } from '@/lib/viewer/viewportActions';
-
-const sleep = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type MountedViewport = {
   engine: RenderingEngine;
@@ -29,51 +24,6 @@ export type AttachedStack = {
   seriesId: string;
   imageIds: readonly string[];
 };
-
-/**
- * Sets `imageIds` on the viewport at `index`. Returns 'kept' when the viewport
- * already shows that stack and must keep its image and view, 'set' when the
- * stack was set, and 'failed' otherwise.
- */
-async function setStackAt(
-  viewport: StackViewport,
-  imageIds: string[],
-  index: number,
-  keepCurrentImage: boolean,
-  isCancelled: () => boolean
-): Promise<'kept' | 'set' | 'failed'> {
-  try {
-    const currentIds = viewport.getImageIds?.();
-    if (
-      Array.isArray(currentIds) &&
-      currentIds.length > 0 &&
-      areImageStacksEqual(currentIds, imageIds)
-    ) {
-      // A re-run for the series already shown (a remount on the same element,
-      // or new series data with the same images) must not set the same stack
-      // again: that would move the user back to the remembered index and
-      // reset the view.
-      if (keepCurrentImage) return 'kept';
-      if (viewport.getCurrentImageIdIndex?.() === index) return 'kept';
-    }
-  } catch {}
-
-  for (let attempt = 0; attempt < ATTEMPTS_ENGINE && !isCancelled(); attempt++) {
-    try {
-      // setStack fits the camera to the canvas it finds, so the canvas must
-      // match its element first.
-      try { resizeEngineIfNeeded(viewport.getRenderingEngine?.()); } catch {}
-      await viewport.setStack(imageIds, index);
-      // A newly selected series opens in the default orientation, like after
-      // Reset View. setStack itself only resets flips, invert and VOI.
-      try { resetViewportCamera(viewport); } catch {}
-      return 'set';
-    } catch {
-      await sleep(120 * (attempt + 1));
-    }
-  }
-  return 'failed';
-}
 
 /**
  * Owns the primary pane's stack viewport. One effect enables the viewport on
@@ -198,13 +148,11 @@ export function useRenderingEngine({
         )
       );
 
-      const outcome = await setStackAt(
-        viewport,
-        imageIds,
+      const outcome = await attachStack(viewport, imageIds, {
         index,
         keepCurrentImage,
-        isCancelled
-      );
+        isCancelled,
+      });
       if (cancelled) return;
 
       // Render until Cornerstone reports the draw, the way every secondary

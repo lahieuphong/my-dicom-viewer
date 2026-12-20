@@ -15,6 +15,7 @@ import {
 } from '@/lib/cornerstone/renderer';
 import { useStackScrollWheel } from '@/hooks/useStackScrollWheel';
 import { renderViewportUntilReady } from '@/lib/viewer/renderUntilReady';
+import { attachStack } from '@/lib/viewer/stackAttach';
 import {
   mountStackViewport,
   unmountStackViewport,
@@ -110,6 +111,8 @@ export function useSecondaryStackViewport({
     const loadGeneration = ++stackLoadGenerationRef.current;
 
     let cancelled = false;
+    const isCancelled = () =>
+      cancelled || loadGeneration !== stackLoadGenerationRef.current;
     setLoading(true);
     setImageAvailable(false);
     setError(null);
@@ -117,31 +120,20 @@ export function useSecondaryStackViewport({
 
     const loadStack = async () => {
       try {
-        if (
-          cancelled ||
-          loadGeneration !== stackLoadGenerationRef.current
-        ) {
-          return;
-        }
+        if (isCancelled()) return;
         if (normalizedImageIds.length === 0) {
           throw new Error('Series này không có ảnh DICOM để hiển thị.');
         }
 
-        await viewport.setStack(normalizedImageIds, 0);
-        if (
-          cancelled ||
-          loadGeneration !== stackLoadGenerationRef.current
-        ) {
-          return;
+        const outcome = await attachStack(viewport, normalizedImageIds, {
+          index: 0,
+          isCancelled,
+        });
+        if (isCancelled()) return;
+        if (outcome === 'failed') {
+          throw new Error('Không thể tải stack DICOM.');
         }
 
-        try {
-          viewport.resetCamera({
-            resetPan: true,
-            resetZoom: true,
-            resetToCenter: true,
-          });
-        } catch {}
         const element = viewport.element as HTMLDivElement;
         let rendered = false;
         await enqueueSecondaryViewportRender(async () => {
@@ -150,19 +142,12 @@ export function useSecondaryStackViewport({
             viewportId,
             element,
             expectedImageIds: new Set(normalizedImageIds),
-            isCancelled: () =>
-              cancelled ||
-              loadGeneration !== stackLoadGenerationRef.current,
+            isCancelled,
           });
           return rendered;
         });
 
-        if (
-          cancelled ||
-          loadGeneration !== stackLoadGenerationRef.current
-        ) {
-          return;
-        }
+        if (isCancelled()) return;
         if (!rendered) {
           throw new Error(
             'Ảnh chưa render hoàn tất. Vui lòng thử lại bố cục.'
@@ -173,10 +158,7 @@ export function useSecondaryStackViewport({
         setImageAvailable(true);
         setLoading(false);
       } catch (cause) {
-        if (
-          !cancelled &&
-          loadGeneration === stackLoadGenerationRef.current
-        ) {
+        if (!isCancelled()) {
           setError(
             cause instanceof Error
               ? cause.message

@@ -6,3 +6,8 @@ export function getEnabledElement() {
 
 // Cornerstone's event target; tests dispatch the events modules listen for.
 export const eventTarget = new EventTarget();
+
+// The event names modules under test refer to.
+export const Enums = {
+  Events: { CAMERA_MODIFIED: 'CORNERSTONE_CAMERA_MODIFIED' },
+};
