@@ -35,7 +35,7 @@ type SecondaryStackViewportProps = {
   ) => void;
   onSeriesChange: (viewportId: string, seriesUID: string) => void;
   viewportService: ViewportService<HTMLDivElement> | null;
-  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
+  commands: CommandManager<CornerstoneCommandSchema> | null;
 };
 
 export default function SecondaryStackViewport({
@@ -50,7 +50,7 @@ export default function SecondaryStackViewport({
   onActivate,
   onSeriesChange,
   viewportService,
-  viewportCommands,
+  commands,
 }: SecondaryStackViewportProps) {
   const [selectedSeriesUID, setSelectedSeriesUID] =
     useState(initialSeriesUID);
@@ -73,7 +73,7 @@ export default function SecondaryStackViewport({
     imageIds,
     stackKey: selectedSeriesUID,
     viewportService,
-    viewportCommands,
+    commands,
   });
 
   useEffect(() => {

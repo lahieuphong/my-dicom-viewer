@@ -18,6 +18,7 @@ export {
 export { useHiddenMeasurements } from './useHiddenMeasurements';
 export { useSelectedSeriesLoading } from './useSelectedSeriesLoading';
 export type { PendingSeriesNavigation } from './useSelectedSeriesLoading';
+export { useViewerCine } from './useViewerCine';
 export { useViewerToolMode } from './useViewerToolMode';
 export {
   useMeasurementSelection,

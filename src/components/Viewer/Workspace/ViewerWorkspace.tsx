@@ -13,7 +13,7 @@ import {
 import { VIEWPORT_ID } from '@/constants/viewport';
 import type { CornerstoneCommandSchema } from '@/extensions/cornerstone';
 import type { AnnotationMeasurement } from '@/hooks/useMeasurements';
-import { useCine } from '@/hooks/useCine';
+import type { CineViewState } from '@/hooks/useCine';
 import { useCalibrationLine } from '@/hooks/useCalibrationLine';
 import { useImageSliceSync } from '@/hooks/useImageSliceSync';
 import { useStackPrefetch } from '@/hooks/useStackPrefetch';
@@ -90,17 +90,16 @@ type ViewerWorkspaceProps = {
   selectedMeasurementUID: string | null;
   activeTool: ToolID;
   /**
-   * The viewer's commands: the toolbar picks tools and runs its view actions
-   * on the active pane, the secondary panes' scrollbars move their pane and
-   * a measurement card jumps to its measurement.
+   * The viewer's commands: the toolbar picks tools, runs its view actions on
+   * the active pane and opens Cine; the Cine controls play and set its rate;
+   * the secondary panes' scrollbars move their pane; a measurement card
+   * jumps to its measurement.
    */
-  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
+  commands: CommandManager<CornerstoneCommandSchema> | null;
   /** The viewer's viewport service; the grid's secondary panes mount through it. */
   viewportService: ViewportService<HTMLDivElement> | null;
-  isPlaying: boolean;
-  fps: number;
-  onPlayChange: (isPlaying: boolean) => void;
-  onFpsChange: (fps: number) => void;
+  /** Cine on the primary pane. */
+  cine: CineViewState;
   loadingStack: boolean;
   imageAvailable: boolean;
   isSeriesToolbarReadOnly: boolean;
@@ -150,12 +149,9 @@ export default function ViewerWorkspace({
   viewportEl,
   selectedMeasurementUID,
   activeTool,
-  viewportCommands,
+  commands,
   viewportService,
-  isPlaying,
-  fps,
-  onPlayChange,
-  onFpsChange,
+  cine,
   loadingStack,
   imageAvailable,
   isSeriesToolbarReadOnly,
@@ -170,7 +166,13 @@ export default function ViewerWorkspace({
   const selectedSeriesEntry = seriesMap[selectedSeries];
   const totalFrames = selectedSeriesEntry?.files.length ?? 0;
   const measurementSeriesMap = seriesMap as MeasurementPanelProps['seriesMap'];
-  const [cineOpen, setCineOpen] = useState(false);
+  const {
+    open: cineOpen,
+    isPlaying,
+    fps: cineFps,
+    interactionLocked: cineInteractionLocked,
+    preparation: cinePreparation,
+  } = cine;
   const [dicomTagBrowserOpen, setDicomTagBrowserOpen] = useState(false);
   const {
     layout: viewportLayout,
@@ -273,43 +275,43 @@ export default function ViewerWorkspace({
       ? activeViewportId
       : VIEWPORT_ID;
   const resetActiveViewport = useCallback(() => {
-    viewportCommands
+    commands
       ?.execute('viewport.reset', { viewportId: toolbarViewportId })
       .catch(reportCommandError);
-  }, [toolbarViewportId, viewportCommands]);
+  }, [toolbarViewportId, commands]);
 
   const rotateActiveViewport = useCallback(() => {
-    viewportCommands
+    commands
       ?.execute('viewport.rotate', { viewportId: toolbarViewportId, degrees: 90 })
       .catch(reportCommandError);
-  }, [toolbarViewportId, viewportCommands]);
+  }, [toolbarViewportId, commands]);
 
   const flipActiveViewport = useCallback(() => {
-    viewportCommands
+    commands
       ?.execute('viewport.flipHorizontal', { viewportId: toolbarViewportId })
       .catch(reportCommandError);
-  }, [toolbarViewportId, viewportCommands]);
+  }, [toolbarViewportId, commands]);
 
   const toggleActiveInvert = useCallback(() => {
-    viewportCommands
+    commands
       ?.execute('viewport.toggleInvert', { viewportId: toolbarViewportId })
       .catch(reportCommandError);
-  }, [toolbarViewportId, viewportCommands]);
+  }, [toolbarViewportId, commands]);
 
   const selectTool = useCallback(
     (toolId: ToolID) => {
-      viewportCommands?.execute('tool.activate', { toolId }).catch(reportCommandError);
+      commands?.execute('tool.activate', { toolId }).catch(reportCommandError);
     },
-    [viewportCommands]
+    [commands]
   );
 
   const jumpToMeasurement = useCallback(
     ({ annotationUID }: AnnotationMeasurement) => {
-      viewportCommands
+      commands
         ?.execute('measurement.jumpTo', { annotationUID })
         .catch(reportCommandError);
     },
-    [viewportCommands]
+    [commands]
   );
 
   // Invert is a display setting, so it stays available while an SR is open.
@@ -319,26 +321,6 @@ export default function ViewerWorkspace({
     stackKey: activeViewportSeriesUID,
     ready: activeCanInvert,
   });
-  const cineEnabled =
-    cineOpen &&
-    !loadingStack &&
-    imageAvailable &&
-    !isSeriesToolbarReadOnly;
-
-  const cinePreparation = useCine({
-    enabled: cineEnabled,
-    element: viewportEl,
-    fps,
-    isPlaying,
-    stackKey: selectedSeries,
-  });
-  const cineInteractionLocked =
-    cineOpen &&
-    !isSeriesToolbarReadOnly &&
-    (loadingStack ||
-      !imageAvailable ||
-      cinePreparation.phase === 'idle' ||
-      cinePreparation.phase === 'preparing');
   const calibration = useCalibrationLine({
     element: toolbarViewportEl,
     stackKey: activeViewportSeriesUID,
@@ -354,10 +336,6 @@ export default function ViewerWorkspace({
   // while its panel is open, avoiding two loaders competing for the same
   // decode workers during preparation.
   useStackPrefetch(viewportEl, cineOpen);
-
-  useEffect(() => {
-    if (!cineEnabled && isPlaying) onPlayChange(false);
-  }, [cineEnabled, isPlaying, onPlayChange]);
 
   useEffect(() => {
     if (!cineInteractionLocked) return;
@@ -376,9 +354,8 @@ export default function ViewerWorkspace({
     setMobileSeriesOpen,
   ]);
 
+  // Cine plays the primary pane, so opening it makes that pane active.
   const toggleCine = useCallback(() => {
-    // OHIF opens and closes the Cine panel in a paused state.
-    onPlayChange(false);
     if (!cineOpen) {
       handleActiveViewportChange(
         VIEWPORT_ID,
@@ -387,21 +364,42 @@ export default function ViewerWorkspace({
         !loadingStack && imageAvailable
       );
     }
-    setCineOpen((current) => !current);
+    commands
+      ?.execute('cine.toggle', { viewportId: VIEWPORT_ID })
+      .catch(reportCommandError);
   }, [
     cineOpen,
+    commands,
     handleActiveViewportChange,
     imageAvailable,
     loadingStack,
-    onPlayChange,
     selectedSeries,
     viewportEl,
   ]);
 
   const closeCine = useCallback(() => {
-    onPlayChange(false);
-    setCineOpen(false);
-  }, [onPlayChange]);
+    commands
+      ?.execute('cine.toggle', { viewportId: VIEWPORT_ID, open: false })
+      .catch(reportCommandError);
+  }, [commands]);
+
+  const setCinePlaying = useCallback(
+    (playing: boolean) => {
+      commands
+        ?.execute('cine.setPlaying', { viewportId: VIEWPORT_ID, playing })
+        .catch(reportCommandError);
+    },
+    [commands]
+  );
+
+  const setCineFrameRate = useCallback(
+    (fps: number) => {
+      commands
+        ?.execute('cine.setFrameRate', { viewportId: VIEWPORT_ID, fps })
+        .catch(reportCommandError);
+    },
+    [commands]
+  );
 
   const selectSeriesSafely = useCallback(
     (seriesUID: string) => {
@@ -431,10 +429,6 @@ export default function ViewerWorkspace({
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
   }, [cineOpen, closeCine]);
-
-  useEffect(() => {
-    if (cineOpen && isSeriesToolbarReadOnly) closeCine();
-  }, [cineOpen, closeCine, isSeriesToolbarReadOnly]);
 
   const measurementPanelProps = {
     measurements,
@@ -621,7 +615,7 @@ export default function ViewerWorkspace({
                 activeTool={activeTool}
                 interactionDisabled={cineInteractionLocked}
                 viewportService={viewportService}
-                viewportCommands={viewportCommands}
+                commands={commands}
                 primary={
                   <>
                     {!loadingSeries && (
@@ -657,9 +651,9 @@ export default function ViewerWorkspace({
                     <CineControls
                       open={cineOpen}
                       isPlaying={isPlaying}
-                      fps={fps}
-                      onPlayPauseChange={onPlayChange}
-                      onFpsChange={onFpsChange}
+                      fps={cineFps}
+                      onPlayPauseChange={setCinePlaying}
+                      onFpsChange={setCineFrameRate}
                       onClose={closeCine}
                       isLoading={loadingStack || !imageAvailable}
                       preparationPhase={cinePreparation.phase}

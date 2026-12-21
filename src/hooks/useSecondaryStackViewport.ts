@@ -18,7 +18,7 @@ type UseSecondaryStackViewportOptions = {
   stackKey: string;
   /** The viewer's viewport service; null until the viewer's runtime exists. */
   viewportService: ViewportService<HTMLDivElement> | null;
-  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
+  commands: CommandManager<CornerstoneCommandSchema> | null;
 };
 
 const PANE_ERROR_MESSAGES: Record<StackViewportFailure, string> = {
@@ -50,7 +50,7 @@ export function useSecondaryStackViewport({
   imageIds,
   stackKey,
   viewportService,
-  viewportCommands,
+  commands,
 }: UseSecondaryStackViewportOptions) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const snapshot = useViewportSnapshot(viewportService, viewportId);
@@ -92,13 +92,13 @@ export function useSecondaryStackViewport({
   const onFrameChange = useCallback(
     async (frameOneBased: number) => {
       const imageIndex = imageIndexForFrame(imageCount, frameOneBased);
-      if (!viewportCommands || imageIndex === null) return false;
-      return viewportCommands.execute('viewport.setImageIndex', {
+      if (!commands || imageIndex === null) return false;
+      return commands.execute('viewport.setImageIndex', {
         viewportId,
         imageIndex,
       });
     },
-    [imageCount, viewportCommands, viewportId]
+    [imageCount, commands, viewportId]
   );
 
   return {

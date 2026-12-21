@@ -21,8 +21,8 @@ import { staticDicomDataSource } from '@/extensions/static-dicom-data-source';
  * pane of the grid; its commands run the toolbar's view actions and the
  * scrollbars on any pane. The primary pane's final render does not wait for
  * the other panes'. The mode's hooks register the commands that act on its
- * state: `tool.activate` (useViewerToolMode) and `measurement.jumpTo`
- * (useMeasurementNavigation).
+ * state: `tool.activate` (useViewerToolMode), the `cine.*` commands
+ * (useViewerCine) and `measurement.jumpTo` (useMeasurementNavigation).
  */
 export function createBasicViewerRuntime(viewerId: string) {
   const runtime = createViewerRuntime<

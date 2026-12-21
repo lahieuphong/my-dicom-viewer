@@ -21,6 +21,7 @@ import {
   useSrCreateDialog,
   useStructuredReports,
   useStudyMeta,
+  useViewerCine,
   useViewerToolMode,
   useViewportFrameNavigation,
   useViewportRenderRequest,
@@ -120,9 +121,10 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   // ---------- Primary pane ----------
   // The runtime's viewport service owns every pane; its commands run the
-  // toolbar (tools and the view actions Reset View, Rotate, Flip, Invert),
-  // the scrollbars on any pane and the jumps to measurements.
+  // toolbar (tools, Cine and the view actions Reset View, Rotate, Flip,
+  // Invert), the scrollbars on any pane and the jumps to measurements.
   const runtime = useBasicViewerRuntime();
+  const commands = runtime?.commands ?? null;
 
   // A series opened for a navigation (a measurement, an SR or the sidebar)
   // starts at the requested image instead of jumping there after the first.
@@ -142,7 +144,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const handleViewportFrameChange = useViewportFrameNavigation({
     viewportId: VIEWPORT_ID,
     viewportInstance,
-    viewportCommands: runtime?.commands ?? null,
+    commands,
     isPlaying,
     setCurrentFrame,
   });
@@ -251,7 +253,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   // Measurement cards and the SR list jump through `measurement.jumpTo`.
   const { jumpQueue, selectStructuredReport } = useMeasurementNavigation({
-    commands: runtime?.commands ?? null,
+    commands,
     viewportEl,
     seriesMapRef: mergedSeriesMapRef,
     allMeasurements,
@@ -297,7 +299,20 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   const { activeTool } = useViewerToolMode({
     readOnly: isSeriesReadOnly,
-    commands: runtime?.commands ?? null,
+    commands,
+  });
+
+  const cine = useViewerCine({
+    commands,
+    viewportEl,
+    stackKey: selectedSeries,
+    stackLoading: loadingStack,
+    imageAvailable,
+    readOnly: isSeriesReadOnly || isCreatingSr,
+    isPlaying,
+    setIsPlaying,
+    fps,
+    setFps,
   });
 
 
@@ -414,12 +429,9 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       viewportEl={viewportEl}
       selectedMeasurementUID={selectedMeasurementUID}
       activeTool={activeTool}
-      viewportCommands={runtime?.commands ?? null}
+      commands={commands}
       viewportService={runtime?.viewport ?? null}
-      isPlaying={isPlaying}
-      fps={fps}
-      onPlayChange={setIsPlaying}
-      onFpsChange={setFps}
+      cine={cine}
       loadingStack={loadingStack}
       imageAvailable={imageAvailable}
       isSeriesToolbarReadOnly={isSeriesReadOnly || isCreatingSr}

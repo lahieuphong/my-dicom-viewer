@@ -54,13 +54,13 @@ type FrameViewport = {
 export function useViewportFrameNavigation({
   viewportId,
   viewportInstance,
-  viewportCommands,
+  commands,
   isPlaying,
   setCurrentFrame,
 }: {
   viewportId: string;
   viewportInstance: FrameViewport | null;
-  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
+  commands: CommandManager<CornerstoneCommandSchema> | null;
   isPlaying: boolean;
   setCurrentFrame: (frame: number) => void;
 }) {
@@ -76,7 +76,7 @@ export function useViewportFrameNavigation({
 
   return useCallback(
     async (frameOneBased: number) => {
-      if (!viewportInstance || !viewportCommands) return false;
+      if (!viewportInstance || !commands) return false;
 
       const imageIds = viewportInstance.getImageIds?.() ?? [];
       const targetIndex = imageIndexForFrame(
@@ -86,7 +86,7 @@ export function useViewportFrameNavigation({
       if (targetIndex === null) return false;
 
       setCurrentFrame(targetIndex + 1);
-      const moved = await viewportCommands
+      const moved = await commands
         .execute('viewport.setImageIndex', { viewportId, imageIndex: targetIndex })
         .catch(() => false);
       if (moved) return true;
@@ -97,6 +97,6 @@ export function useViewportFrameNavigation({
       }
       return false;
     },
-    [setCurrentFrame, viewportCommands, viewportId, viewportInstance]
+    [setCurrentFrame, commands, viewportId, viewportInstance]
   );
 }

@@ -38,7 +38,7 @@ type ViewportGridProps = {
   activeTool: ToolID;
   interactionDisabled?: boolean;
   viewportService: ViewportService<HTMLDivElement> | null;
-  viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
+  commands: CommandManager<CornerstoneCommandSchema> | null;
 };
 
 export default function ViewportGrid({
@@ -55,7 +55,7 @@ export default function ViewportGrid({
   activeTool,
   interactionDisabled = false,
   viewportService,
-  viewportCommands,
+  commands,
 }: ViewportGridProps) {
   const viewportCount = getViewportCount(layout);
   const secondaryIndices = useMemo(
@@ -139,7 +139,7 @@ export default function ViewportGrid({
             onActivate={onActiveViewportChange}
             onSeriesChange={onViewportSeriesChange}
             viewportService={viewportService}
-            viewportCommands={viewportCommands}
+            commands={commands}
           />
         );
       })}

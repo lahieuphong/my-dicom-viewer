@@ -24,8 +24,18 @@ export type CornerstoneCommandSchema = {
     },
     boolean
   >;
-  'cine.toggle': CommandSpec<{ viewportId: string }>;
-  'viewport.capture': CommandSpec<{ viewportId: string }, Blob | void>;
+  /**
+   * Opens or closes Cine on the pane, paused either way; `open` picks the
+   * state instead of toggling it. Only the primary pane has Cine.
+   */
+  'cine.toggle': CommandSpec<{ viewportId: string; open?: boolean }>;
+  /**
+   * Plays or pauses Cine; whether it plays afterwards. Play needs Cine open
+   * on a prepared stack.
+   */
+  'cine.setPlaying': CommandSpec<{ viewportId: string; playing: boolean }, boolean>;
+  /** Cine's rate in frames per second, clamped to what Cine supports. */
+  'cine.setFrameRate': CommandSpec<{ viewportId: string; fps: number }>;
   /**
    * Shows the measurement in a pane and selects it; the measurement records
    * which pane and image. Resolves once no jump is left to run.

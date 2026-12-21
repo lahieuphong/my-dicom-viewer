@@ -20,13 +20,25 @@
 // Every regression opens its own browser context, so --jobs runs several
 // against the same viewer and Chrome. Results print as they finish.
 //
+// `next dev` rebuilds when a source file changes and reloads the pages under
+// test, which resets them. The summary names source files changed during the
+// run, such as edits made meanwhile in the same checkout.
+//
 // Regressions marked `fixtures` use a synthetic study the runner writes first
 // (scripts/generate-cdp-fixtures.mjs). The `next dev` it starts serves that
 // study through DICOM_FIXTURE_MANIFEST; a reused viewer started without it
 // skips them.
 
 import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +61,7 @@ const REGRESSIONS = [
   { name: 'resize', script: 'test-viewport-resize-cdp.mjs' },
   { name: 'layout', script: 'test-viewport-layout-cdp.mjs' },
   { name: 'toolbar-actions', script: 'test-viewport-toolbar-cdp.mjs' },
+  { name: 'cine', script: 'test-cine-cdp.mjs' },
   { name: 'primary-series', script: 'test-primary-series-cdp.mjs' },
   { name: 'study-switch', script: 'test-study-switch-cdp.mjs' },
   { name: 'measurement-navigation', script: 'test-viewport-measurement-cdp.mjs' },
@@ -85,6 +98,31 @@ const logDir = process.env.CDP_LOG_DIR
   ? (mkdirSync(process.env.CDP_LOG_DIR, { recursive: true }), process.env.CDP_LOG_DIR)
   : mkdtempSync(path.join(tmpdir(), 'viewer-cdp-'));
 const started = [];
+
+// What `next dev` rebuilds on, relative to the project root.
+const WATCHED_SOURCES = ['src', 'next.config.ts', 'package.json', 'tsconfig.json'];
+
+/** Watched files modified after `sinceMs`. */
+function sourcesChangedSince(sinceMs) {
+  const changed = [];
+  const visit = (relativePath) => {
+    let stats;
+    try {
+      stats = statSync(path.join(projectRoot, relativePath));
+    } catch {
+      return;
+    }
+    if (stats.isDirectory()) {
+      for (const entry of readdirSync(path.join(projectRoot, relativePath))) {
+        visit(path.join(relativePath, entry));
+      }
+    } else if (stats.mtimeMs > sinceMs) {
+      changed.push(relativePath);
+    }
+  };
+  WATCHED_SOURCES.forEach(visit);
+  return changed;
+}
 
 function parseArguments(argv) {
   if (argv.includes('--list')) {
@@ -427,6 +465,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
+const runStartedAt = Date.now();
 try {
   const regressions = parseArguments(process.argv.slice(2));
   const jobs = Math.min(parseJobs(process.argv.slice(2)), regressions.length);
@@ -494,6 +533,14 @@ try {
       `${skipped.length > 0 ? ` (${skipped.length} skipped)` : ''}.`
   );
   await reportTimings(setup, results, { jobs, regressionsSeconds });
+  const changedSources = sourcesChangedSince(runStartedAt);
+  if (changedSources.length > 0) {
+    console.log(
+      `Source files changed during the run, so next dev rebuilt and may have ` +
+        `reloaded pages under test: ${changedSources.slice(0, 8).join(', ')}` +
+        `${changedSources.length > 8 ? ` and ${changedSources.length - 8} more` : ''}.`
+    );
+  }
   if (failed.length > 0) process.exitCode = 1;
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

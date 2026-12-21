@@ -62,6 +62,8 @@ export {
   useViewportInvert,
 } from './tools';
 export type {
+  CinePreparation,
+  CineViewState,
   ToolID,
   UseCalibrationLineOptions,
   UseCalibrationLineResult,

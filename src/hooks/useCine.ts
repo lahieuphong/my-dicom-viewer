@@ -22,6 +22,24 @@ export type CinePreparationState = CinePreloadProgress & {
   phase: CinePreparationPhase;
 };
 
+/** The preparation of a stack for Cine, and how to retry a failed one. */
+export type CinePreparation = CinePreparationState & {
+  retryPreparation: () => void;
+};
+
+/** What the Cine controls show. */
+export type CineViewState = {
+  open: boolean;
+  isPlaying: boolean;
+  fps: number;
+  /**
+   * The panel is open but Cine cannot play yet (the stack is loading or being
+   * prepared): the rest of the viewer takes no input until it can.
+   */
+  interactionLocked: boolean;
+  preparation: CinePreparation;
+};
+
 type UseCineOptions = {
   enabled: boolean;
   element: HTMLDivElement | null;
@@ -50,7 +68,7 @@ export function useCine({
   fps,
   isPlaying,
   stackKey,
-}: UseCineOptions) {
+}: UseCineOptions): CinePreparation {
   const [preparation, setPreparation] =
     useState<CinePreparationState>(IDLE_PREPARATION);
   const [retryGeneration, setRetryGeneration] = useState(0);
