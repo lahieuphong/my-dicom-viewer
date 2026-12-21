@@ -8,7 +8,9 @@
 // opening one must show its two measurements read-only over Frame A, drawn on
 // the image, and a measurement card must take the pane to its image. The two
 // reports it cannot show are left out of the list, with one warning naming
-// both and why.
+// both and why. Closing an SR while the jump of another report still waits
+// to run must keep it closed: that jump used to run after the close and open
+// its report again.
 
 import { FIXTURE_STUDY_UID } from './generate-cdp-fixtures.mjs';
 import {
@@ -27,6 +29,33 @@ const viewButton = (label) => `document.querySelector('button[aria-label="View S
 const CLOSE_BUTTON = `[...document.querySelectorAll('button')].find((button) => button.title === 'Close SR')`;
 const SKIPPED_TOAST = `[...document.querySelectorAll('[data-sonner-toast][data-type="warning"]')]
   .find((toast) => toast.innerText.includes('${BROKEN_REPORT}'))`;
+/** The labels of the reports the SR list shows as open. */
+const OPEN_REPORTS = `[...document.querySelectorAll('button[aria-label^="View SR "][aria-pressed="true"]')]
+  .map((view) => view.getAttribute('aria-label').slice('View SR '.length))`;
+// Why an SR stayed open: what a click on Close lands on, and which report
+// the list shows as open.
+const CLOSE_DIAGNOSTIC = `(() => {
+  const button = ${CLOSE_BUTTON};
+  const rect = button?.getBoundingClientRect();
+  const hit = rect && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  return {
+    clickLandsOnClose: Boolean(hit && button.contains(hit)),
+    hit: hit ? hit.getAttribute('title') || hit.getAttribute('aria-label') || hit.tagName : null,
+    open: ${OPEN_REPORTS},
+    toasts: document.querySelectorAll('[data-sonner-toast]').length,
+  };
+})()`;
+
+/** The reports that open within `ms`, polled; empty when none does. */
+async function reportsOpenedWithin(page, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const open = await page.evaluate(OPEN_REPORTS);
+    if (open.length > 0) return open;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return [];
+}
 
 const openReportStateExpression = (label) => `(() => {
   const cards = [...document.querySelectorAll('[role="button"][data-annotation-uid]')];
@@ -115,12 +144,24 @@ await runRegression(
     );
 
     await page.click(await page.center(CLOSE_BUTTON));
-    await page.waitFor(`!${CLOSE_BUTTON}`, 'the SR to close');
+    await page.waitFor(`!${CLOSE_BUTTON}`, 'the SR to close', { diagnostic: CLOSE_DIAGNOSTIC });
 
     // The second file of the follow-up series is a report of its own.
     const followUp = await openReport(page, FOLLOW_UPS[1], failures);
-    await page.click(await page.center(CLOSE_BUTTON));
-    await page.waitFor(`!${CLOSE_BUTTON}`, 'the follow-up SR to close');
+
+    // Switching to the first follow-up and back, then closing, in one task:
+    // the switch back queues its jump behind the running one, so Close comes
+    // while that jump waits. It must not open its report after the close.
+    await page.evaluate(`(() => {
+      ${viewButton(FOLLOW_UPS[0])}.click();
+      ${viewButton(FOLLOW_UPS[1])}.click();
+      ${CLOSE_BUTTON}.click();
+    })()`);
+    await page.waitFor(`!${CLOSE_BUTTON}`, 'the SR to close after the switch', {
+      diagnostic: CLOSE_DIAGNOSTIC,
+    });
+    const reopened = await reportsOpenedWithin(page, 3000);
+    if (reopened.length > 0) failures.push(`${reopened.join(', ')} opened again after Close`);
 
     if (page.runtimeErrors.length > 0) {
       failures.push(`${page.runtimeErrors.length} runtime error(s)`);

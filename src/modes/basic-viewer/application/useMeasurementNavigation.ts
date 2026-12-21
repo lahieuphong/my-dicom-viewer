@@ -61,7 +61,8 @@ type MeasurementNavigationArgs = {
  *
  * selectStructuredReport opens an SR at its first measurement through the
  * same queue, or closes the open SR; either stops the running jump at its
- * next step.
+ * next step and forgets the one waiting to run, which would otherwise open
+ * its SR again after a close.
  */
 export function useMeasurementNavigation(args: MeasurementNavigationArgs) {
   const latestRef = useRef(args);
@@ -110,15 +111,18 @@ export function useMeasurementNavigation(args: MeasurementNavigationArgs) {
       });
     };
 
+    const queue = createLatestWinsQueue<MeasurementJump>({
+      run: jump,
+      shouldSkip: (request) =>
+        !request?.annotationUID ||
+        cornerstoneMeasurementAnnotations.isRemoved(request.annotationUID),
+    });
+
     return {
-      queue: createLatestWinsQueue<MeasurementJump>({
-        run: jump,
-        shouldSkip: (request) =>
-          !request?.annotationUID ||
-          cornerstoneMeasurementAnnotations.isRemoved(request.annotationUID),
-      }),
-      stopRunningJump() {
+      queue,
+      stopJumps() {
         latestJump += 1;
+        queue.dropPending(() => true);
       },
     };
   });
@@ -133,7 +137,7 @@ export function useMeasurementNavigation(args: MeasurementNavigationArgs) {
 
   const selectStructuredReport = useCallback(
     async (srId: string | null) => {
-      navigation.stopRunningJump();
+      navigation.stopJumps();
       const viewer = latestRef.current;
       if (!srId) {
         viewer.pendingSeriesNavigationRef.current = null;
