@@ -1,5 +1,7 @@
 // Rendering a viewport of an engine that may be gone; framework-free.
 
+import { getEnabledElementByViewportId } from '@cornerstonejs/core';
+
 type RenderableEngine = {
   hasBeenDestroyed?: boolean;
   renderViewport?: (viewportId: string) => void;
@@ -18,4 +20,16 @@ export function renderViewportIfAlive(
     if (!engine || engine.hasBeenDestroyed) return;
     engine.renderViewport?.(viewportId);
   } catch {}
+}
+
+/**
+ * Asks the engine that shows a viewport to render it on its next frame; does
+ * nothing for a viewport no engine shows.
+ */
+export function renderViewportById(viewportId: string): void {
+  let engine: RenderableEngine | undefined;
+  try {
+    engine = getEnabledElementByViewportId(viewportId)?.renderingEngine;
+  } catch {}
+  renderViewportIfAlive(engine, viewportId);
 }

@@ -23,6 +23,8 @@ export {
   useMeasurementSelection,
   useMeasurementSelectionStyles,
 } from './useMeasurementSelection';
+export { useMeasurementNavigation } from './useMeasurementNavigation';
+export type { MeasurementJump } from './useMeasurementNavigation';
 export { useMeasurementRemoval } from './useMeasurementRemoval';
 export {
   isMeasurementSelectionShown,
@@ -37,4 +39,6 @@ export {
   useStructuredReports,
 } from './useStructuredReports';
 export { useCinePlayback, useViewportFrameNavigation } from './useViewportFrame';
+export { useSeriesNavigation } from './useSeriesNavigation';
+export { useViewportRenderRequest } from './useViewportRenderRequest';
 export { useWorkspaceSeries } from './useWorkspaceSeries';

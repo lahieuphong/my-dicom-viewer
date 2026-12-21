@@ -17,6 +17,7 @@ import { safeRemoveAnnotationByUID } from '@/lib/viewer/annotationHelpers';
 import { createSingleFlight } from '@/lib/utils/asyncQueues';
 
 import { removeMeasurement } from './measurementRemoval';
+import type { MeasurementJump } from './useMeasurementNavigation';
 
 /**
  * The measurement panel's delete action (see removeMeasurement). A second
@@ -29,7 +30,7 @@ export function useMeasurementRemoval({
   studyUID,
   selectedMeasurementUIDRef,
   commitSelectedMeasurementUID,
-  selectionQueue,
+  jumpQueue,
   setAllMeasurements,
   forgetMeasurement,
   refreshMeasurements,
@@ -38,8 +39,8 @@ export function useMeasurementRemoval({
   studyUID: string;
   selectedMeasurementUIDRef: MutableRefObject<string | null>;
   commitSelectedMeasurementUID: (uid: string | null) => void;
-  selectionQueue: {
-    dropPending: (predicate: (measurement: AnnotationMeasurement) => boolean) => void;
+  jumpQueue: {
+    dropPending: (predicate: (jump: MeasurementJump) => boolean) => void;
   };
   setAllMeasurements: Dispatch<SetStateAction<AnnotationMeasurement[]>>;
   forgetMeasurement: (annotationUID: string) => void;
@@ -71,8 +72,8 @@ export function useMeasurementRemoval({
           getSelectedUID: () => selectedMeasurementUIDRef.current,
           setSelectedUID: commitSelectedMeasurementUID,
           dropPendingSelection: (annotationUID) =>
-            selectionQueue.dropPending(
-              (measurement) => measurement.annotationUID === annotationUID
+            jumpQueue.dropPending(
+              (jump) => jump.annotationUID === annotationUID
             ),
           forgetRemoved: (annotationUID) => {
             releaseMeasurementAnnotationStyle(annotationUID);
@@ -97,7 +98,7 @@ export function useMeasurementRemoval({
       refreshMeasurements,
       renderViewport,
       selectedMeasurementUIDRef,
-      selectionQueue,
+      jumpQueue,
       setAllMeasurements,
     ]
   );

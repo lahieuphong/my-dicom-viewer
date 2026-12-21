@@ -3,11 +3,11 @@ import {
   type CommandSpec,
 } from '@/platform/core';
 
+import type { ToolID } from '../tools';
+
 export type CornerstoneCommandSchema = {
-  'viewport.activateTool': CommandSpec<{
-    viewportId: string;
-    toolId: string;
-  }>;
+  /** Gives the tool the primary mouse button in every pane. */
+  'tool.activate': CommandSpec<{ toolId: ToolID }>;
   'viewport.rotate': CommandSpec<{
     viewportId: string;
     degrees: number;
@@ -26,10 +26,11 @@ export type CornerstoneCommandSchema = {
   >;
   'cine.toggle': CommandSpec<{ viewportId: string }>;
   'viewport.capture': CommandSpec<{ viewportId: string }, Blob | void>;
-  'measurement.jumpTo': CommandSpec<{
-    viewportId: string;
-    annotationUID: string;
-  }>;
+  /**
+   * Shows the measurement in a pane and selects it; the measurement records
+   * which pane and image. Resolves once no jump is left to run.
+   */
+  'measurement.jumpTo': CommandSpec<{ annotationUID: string }>;
 };
 
 /** Creates a command registry scoped to one ViewerRuntime. */

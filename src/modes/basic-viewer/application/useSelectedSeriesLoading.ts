@@ -9,11 +9,12 @@ import {
   useState,
   type MutableRefObject,
 } from 'react';
-import type { RenderingEngine, StackViewport } from '@cornerstonejs/core';
+import type { StackViewport } from '@cornerstonejs/core';
 
 import { VIEWPORT_ID } from '@/constants/viewport';
 import {
   disableReleaseGraphicsResourcesGlobally,
+  findStackViewport,
   type AttachedStack,
 } from '@/extensions/cornerstone';
 import { areImageStacksEqual } from '@/lib/cornerstone/helpers';
@@ -48,7 +49,6 @@ export function useSelectedSeriesLoading({
   attachedStack,
   viewportReady,
   imageAvailable,
-  renderingEngineRef,
   viewportInstance,
   pendingSeriesNavigationRef,
   setCurrentFrame,
@@ -58,7 +58,6 @@ export function useSelectedSeriesLoading({
   attachedStack: AttachedStack | null;
   viewportReady: boolean;
   imageAvailable: boolean;
-  renderingEngineRef: MutableRefObject<RenderingEngine | null>;
   viewportInstance: StackViewport | null;
   pendingSeriesNavigationRef: MutableRefObject<PendingSeriesNavigation | null>;
   setCurrentFrame: (frame: number) => void;
@@ -101,8 +100,7 @@ export function useSelectedSeriesLoading({
       if (attachedStack?.seriesId !== selectedSeries) return null;
       try {
         const vp: any =
-          renderingEngineRef.current?.getViewport?.(VIEWPORT_ID) ??
-          viewportInstanceRef.current;
+          findStackViewport(VIEWPORT_ID) ?? viewportInstanceRef.current;
         return areImageStacksEqual(vp?.getImageIds?.() ?? null, imageIds)
           ? vp
           : null;
@@ -176,7 +174,6 @@ export function useSelectedSeriesLoading({
     attachedStack,
     mergedSeriesMap,
     pendingSeriesNavigationRef,
-    renderingEngineRef,
     selectedSeries,
     setLoadingStackIfChanged,
     viewportReady,

@@ -6,6 +6,7 @@ export type { CornerstoneExtensionManifest } from './manifest';
 
 export {
   createCornerstoneCommandManager,
+  findStackViewport,
   registerViewportCommands,
 } from './commands';
 export type { CornerstoneCommandSchema } from './commands';
@@ -67,11 +68,8 @@ export type {
 } from './tools';
 
 export {
+  cornerstoneMeasurementAnnotations,
   useMeasurementBridge,
-  useMeasurementSelector,
   useMeasurements,
 } from './measurements';
-export type {
-  AnnotationMeasurement,
-  UseMeasurementSelectorOpts,
-} from './measurements';
+export type { AnnotationMeasurement } from './measurements';

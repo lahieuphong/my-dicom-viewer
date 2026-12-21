@@ -1,17 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
-import type { RenderingEngine, StackViewport } from '@cornerstonejs/core';
+import { useCallback, useEffect, useRef } from 'react';
+import type { StackViewport } from '@cornerstonejs/core';
 
 import { fitViewportToElement } from '@/lib/viewer/fitViewport';
 import { isViewportCameraUserModified } from '@/lib/viewer/viewportCameraInteraction';
 
-type RenderingEngineRef = MutableRefObject<RenderingEngine | null>;
-
 type UseViewportAutoFitOnResizeArgs = {
   viewportEl: HTMLDivElement | null;
   viewportInstance: StackViewport | null;
-  renderingEngineRef: RenderingEngineRef;
   viewportId: string;
   enabled?: boolean;
   resizeSignal?: unknown;
@@ -20,6 +17,15 @@ type UseViewportAutoFitOnResizeArgs = {
 const VIEWER_GRID_SELECTOR = '.viewer-workspace-grid';
 const VIEWPORT_GRID_SELECTOR = '[data-viewport-grid]';
 const RESIZE_SETTLE_DELAY_MS = 80;
+
+// The engine that renders the viewport; null once it was destroyed.
+function readRenderingEngine(viewport: StackViewport) {
+  try {
+    return viewport.getRenderingEngine() ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function isPanelResizeActive(viewportEl: HTMLElement) {
   const grid = viewportEl.closest<HTMLElement>(VIEWER_GRID_SELECTOR);
@@ -36,7 +42,6 @@ function getViewportGridLayout(viewportEl: HTMLElement) {
 export function useViewportAutoFitOnResize({
   viewportEl,
   viewportInstance,
-  renderingEngineRef,
   viewportId,
   enabled = true,
   resizeSignal,
@@ -86,7 +91,7 @@ export function useViewportAutoFitOnResize({
 
     fitViewportToElement({
       element: viewportEl,
-      engine: renderingEngineRef.current,
+      engine: readRenderingEngine(viewportInstance),
       viewport: viewportInstance,
       viewportId,
       previousSize,
@@ -96,7 +101,7 @@ export function useViewportAutoFitOnResize({
           : 'preserve-camera',
     });
     panelResizePendingRef.current = false;
-  }, [enabled, renderingEngineRef, viewportEl, viewportId, viewportInstance]);
+  }, [enabled, viewportEl, viewportId, viewportInstance]);
 
   const scheduleFit = useCallback((force = false) => {
     if (force) forceNextFitRef.current = true;

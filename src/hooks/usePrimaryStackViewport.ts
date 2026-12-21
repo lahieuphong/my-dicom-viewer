@@ -8,13 +8,11 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import type { RenderingEngine } from '@cornerstonejs/core';
 
 import { VIEWPORT_ID } from '@/constants/viewport';
 import { findStackViewport } from '@/extensions/cornerstone/commands/viewportCommands';
 import { isStackAttached } from '@/extensions/cornerstone/viewport/stackViewportService';
 import { useViewportSnapshotSelector } from '@/extensions/cornerstone/viewport/useViewportSnapshot';
-import { getRenderingEngine, RENDERER_ID } from '@/lib/cornerstone/renderer';
 import type {
   MaybePromise,
   RegisteredDisplaySet,
@@ -82,7 +80,6 @@ export function usePrimaryStackViewport({
   /** The viewer's viewport service; null until the viewer's runtime exists. */
   viewportService: ViewportService<HTMLDivElement> | null;
 }) {
-  const renderingEngineRef = useRef<RenderingEngine | null>(null);
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const observedElementRef = useRef<HTMLDivElement | null>(null);
   const onFrameIndexChangeRef = useRef(onFrameIndexChange);
@@ -118,10 +115,6 @@ export function usePrimaryStackViewport({
       ignoreRejection(viewportService.unmount(VIEWPORT_ID));
     };
   }, [element, viewportService]);
-
-  useEffect(() => {
-    if (mountTarget) renderingEngineRef.current = getRenderingEngine(RENDERER_ID);
-  }, [mountTarget]);
 
   useEffect(() => {
     if (!viewportService) return;
@@ -206,7 +199,7 @@ export function usePrimaryStackViewport({
     [attachedDisplaySet]
   );
 
-  return { renderingEngineRef, viewportInstance, viewportEl, attachedStack };
+  return { viewportInstance, viewportEl, attachedStack };
 }
 
 export default usePrimaryStackViewport;

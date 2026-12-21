@@ -48,8 +48,8 @@ import {
 type SeriesSidebarProps = ComponentProps<typeof SeriesSidebar>;
 type MeasurementPanelProps = ComponentProps<typeof MeasurementPanel>;
 
-function reportToolbarCommandError(error: unknown) {
-  console.warn('[toolbar] The view command failed:', error);
+function reportCommandError(error: unknown) {
+  console.warn('[viewer] A command failed:', error);
 }
 
 type ViewerWorkspaceProps = {
@@ -80,7 +80,6 @@ type ViewerWorkspaceProps = {
   measurementCollapsed: boolean;
   setMeasurementCollapsed: Dispatch<SetStateAction<boolean>>;
   onUpdateLabel: MeasurementPanelProps['onUpdateLabel'];
-  onSelectMeasurement: (measurement: AnnotationMeasurement) => void;
   onRemoveMeasurement: MeasurementPanelProps['onRemoveMeasurement'];
   hiddenMeasurements: MeasurementPanelProps['hiddenMeasurements'];
   onToggleVisibility: MeasurementPanelProps['onToggleVisibility'];
@@ -90,10 +89,10 @@ type ViewerWorkspaceProps = {
   viewportEl: HTMLDivElement | null;
   selectedMeasurementUID: string | null;
   activeTool: ToolID;
-  onSelectTool: (tool: ToolID) => void;
   /**
-   * The viewer's commands: the toolbar's view actions run on the active pane,
-   * the secondary panes' scrollbars move their pane.
+   * The viewer's commands: the toolbar picks tools and runs its view actions
+   * on the active pane, the secondary panes' scrollbars move their pane and
+   * a measurement card jumps to its measurement.
    */
   viewportCommands: CommandManager<CornerstoneCommandSchema> | null;
   /** The viewer's viewport service; the grid's secondary panes mount through it. */
@@ -142,7 +141,6 @@ export default function ViewerWorkspace({
   measurementCollapsed,
   setMeasurementCollapsed,
   onUpdateLabel,
-  onSelectMeasurement,
   onRemoveMeasurement,
   hiddenMeasurements,
   onToggleVisibility,
@@ -152,7 +150,6 @@ export default function ViewerWorkspace({
   viewportEl,
   selectedMeasurementUID,
   activeTool,
-  onSelectTool,
   viewportCommands,
   viewportService,
   isPlaying,
@@ -278,26 +275,42 @@ export default function ViewerWorkspace({
   const resetActiveViewport = useCallback(() => {
     viewportCommands
       ?.execute('viewport.reset', { viewportId: toolbarViewportId })
-      .catch(reportToolbarCommandError);
+      .catch(reportCommandError);
   }, [toolbarViewportId, viewportCommands]);
 
   const rotateActiveViewport = useCallback(() => {
     viewportCommands
       ?.execute('viewport.rotate', { viewportId: toolbarViewportId, degrees: 90 })
-      .catch(reportToolbarCommandError);
+      .catch(reportCommandError);
   }, [toolbarViewportId, viewportCommands]);
 
   const flipActiveViewport = useCallback(() => {
     viewportCommands
       ?.execute('viewport.flipHorizontal', { viewportId: toolbarViewportId })
-      .catch(reportToolbarCommandError);
+      .catch(reportCommandError);
   }, [toolbarViewportId, viewportCommands]);
 
   const toggleActiveInvert = useCallback(() => {
     viewportCommands
       ?.execute('viewport.toggleInvert', { viewportId: toolbarViewportId })
-      .catch(reportToolbarCommandError);
+      .catch(reportCommandError);
   }, [toolbarViewportId, viewportCommands]);
+
+  const selectTool = useCallback(
+    (toolId: ToolID) => {
+      viewportCommands?.execute('tool.activate', { toolId }).catch(reportCommandError);
+    },
+    [viewportCommands]
+  );
+
+  const jumpToMeasurement = useCallback(
+    ({ annotationUID }: AnnotationMeasurement) => {
+      viewportCommands
+        ?.execute('measurement.jumpTo', { annotationUID })
+        .catch(reportCommandError);
+    },
+    [viewportCommands]
+  );
 
   // Invert is a display setting, so it stays available while an SR is open.
   const activeCanInvert = Boolean(activeViewportReady && activeStackViewport);
@@ -428,7 +441,7 @@ export default function ViewerWorkspace({
     collapsed: measurementCollapsed,
     setCollapsed: setMeasurementCollapsed,
     onUpdateLabel,
-    onSelectMeasurement,
+    onSelectMeasurement: jumpToMeasurement,
     seriesMap: measurementSeriesMap,
     totalFrames:
       seriesMap[activeViewportSeriesUID]?.files.length ?? totalFrames,
@@ -571,7 +584,7 @@ export default function ViewerWorkspace({
             <div className="sticky top-0 z-20 h-[52px] min-h-[52px] w-full bg-card border-b border-border">
               <Toolbar
                 activeTool={activeTool}
-                onSelectTool={onSelectTool}
+                onSelectTool={selectTool}
                 onReset={resetActiveViewport}
                 onRotate90={rotateActiveViewport}
                 onFlipHorizontal={flipActiveViewport}

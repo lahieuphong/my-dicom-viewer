@@ -12,17 +12,27 @@ import {
   readOnlyBlockedToolIDs,
   toolNameMap,
   useToolManager,
+  type CornerstoneCommandSchema,
   type ToolID,
 } from '@/extensions/cornerstone';
+import type { CommandManager } from '@/platform/core';
 
 /**
  * The tool the toolbar shows as active and its activation in Cornerstone's
- * tool group. A tool picked before the tools are registered is activated once
- * they are. While `readOnly` (an SR is open), the tools that would edit
- * annotations lose their bindings and the viewer falls back to 'adjust';
- * leaving read-only mode gives them their primary-button binding back.
+ * tool group; the `tool.activate` command picks it. A tool picked before the
+ * tools are registered is activated once they are. While `readOnly` (an SR
+ * is open), the tools that would edit annotations lose their bindings and
+ * the viewer falls back to 'adjust'; leaving read-only mode gives them their
+ * primary-button binding back.
  */
-export function useViewerToolMode({ readOnly }: { readOnly: boolean }) {
+export function useViewerToolMode({
+  readOnly,
+  commands,
+}: {
+  readOnly: boolean;
+  /** The viewer's commands; null until the viewer's runtime exists. */
+  commands: CommandManager<CornerstoneCommandSchema> | null;
+}) {
   const { activateTool, isToolReady } = useToolManager();
   const [activeTool, setActiveTool] = useState<ToolID>('adjust');
   // The tool last activated in Cornerstone, so a re-render does not activate
@@ -49,6 +59,17 @@ export function useViewerToolMode({ readOnly }: { readOnly: boolean }) {
       setActiveTool('adjust');
     }
   }, [isToolReady, activateTool, readOnly]);
+
+  const handleSelectToolRef = useRef(handleSelectTool);
+  useLayoutEffect(() => {
+    handleSelectToolRef.current = handleSelectTool;
+  });
+  useEffect(() => {
+    if (!commands) return;
+    return commands.register('tool.activate', ({ toolId }) => {
+      handleSelectToolRef.current(toolId);
+    });
+  }, [commands]);
 
   // useToolManager reads this flag while it activates tools.
   useLayoutEffect(() => {
@@ -102,5 +123,5 @@ export function useViewerToolMode({ readOnly }: { readOnly: boolean }) {
     }
   }, [readOnly, isToolReady, activateTool, activeTool]);
 
-  return { activeTool, handleSelectTool };
+  return { activeTool };
 }

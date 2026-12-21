@@ -1,38 +1,31 @@
 // Transitional implementation for the basic-viewer mode.
 'use client';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useLayoutEffect,
-  useMemo,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   listPanelMeasurements,
   notifyStudyReportsSkipped,
   resolveSeriesFromImageId as resolveSeriesUIDFromImageId,
-  selectDefaultSeriesUID,
   useBasicViewerRuntime,
   useBatchedFrameState,
   useCinePlayback,
   useHiddenMeasurements,
   useMeasurementList,
+  useMeasurementNavigation,
   useMeasurementRemoval,
   useMeasurementSelection,
   useMeasurementSelectionStyles,
   useSelectedSeriesLoading,
   useSeriesLoader,
+  useSeriesNavigation,
   useSrCreateDialog,
   useStructuredReports,
   useStudyMeta,
   useViewerToolMode,
   useViewportFrameNavigation,
+  useViewportRenderRequest,
   useWorkspaceSeries,
-  type PendingSeriesNavigation,
 } from './application';
-import { createLatestWinsQueue } from '@/lib/utils/asyncQueues';
 
 import { VIEWPORT_ID } from '@/constants/viewport';
 
@@ -40,20 +33,17 @@ import { ViewerWorkspace, useViewerLayout } from '@/extensions/default';
 import {
   useImageReadiness,
   useMeasurementBridge,
-  useMeasurementSelector,
   useMeasurements,
   usePrimaryStackViewport,
   useStackScrollWheel,
   useStackVoiPersistence,
   useViewportAutoFitOnResize,
-  type AnnotationMeasurement,
 } from '@/extensions/cornerstone';
 import { useSrExport } from '@/extensions/dicom-sr';
 
 import { hasActiveAnnotationInteraction } from '@/lib/cornerstone/annotationInteraction';
 
 import { isAnnotationRemovalTombstoned } from '@/lib/viewer/annotationHelpers';
-import { renderViewportIfAlive } from '@/lib/viewer/safeRender';
 
 const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const viewportId = VIEWPORT_ID;
@@ -63,19 +53,8 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   // ==============================
   const elRef = useRef<HTMLDivElement | null>(null);
 
-  // Set once the viewer unmounts: renders requested after that are dropped.
-  // Declared first, so on unmount its cleanup runs before the cleanups of
-  // every other effect here, which may still request a render.
-  const unmountedRef = useRef(false);
-  useEffect(() => {
-    // React StrictMode runs setup -> cleanup -> setup in development while
-    // preserving refs. Reset here so the second setup is a live viewer again.
-    unmountedRef.current = false;
-
-    return () => {
-      unmountedRef.current = true;
-    };
-  }, []);
+  // First, so its unmount cleanup runs before every other effect's here.
+  const safeRenderViewport = useViewportRenderRequest();
 
   const {
     currentFrame,
@@ -94,15 +73,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const { hiddenMeasurements, toggleVisibility, forgetMeasurement } =
     useHiddenMeasurements(studyUID, isAnnotationRemovalTombstoned);
 
-  const [mobileSeriesOpen, setMobileSeriesOpen] = useState(false);
   const [mobileMeasurementsOpen, setMobileMeasurementsOpen] = useState(false);
-
-  // ==============================
-  // 🔗 Refs & Context
-  // ==============================
-  const pendingSeriesNavigationRef = useRef<PendingSeriesNavigation | null>(
-    null
-  );
 
   const studyMeta = useStudyMeta(studyUID);
 
@@ -114,6 +85,23 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     loadingSeries,
     seriesError,
   } = useSeriesLoader(studyUID);
+
+  const {
+    pendingSeriesNavigationRef,
+    getPendingNavigationIndex,
+    selectImageSeries,
+    selectMobileImageSeries,
+    mobileSeriesOpen,
+    setMobileSeriesOpen,
+  } = useSeriesNavigation({
+    studyUID,
+    seriesMap,
+    loadingSeries,
+    selectedSeries,
+    setSelectedSeries,
+    setIsPlaying,
+    setCurrentFrame,
+  });
 
   const mergedSeriesMap = seriesMap;
   const {
@@ -132,19 +120,13 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   // ---------- Primary pane ----------
   // The runtime's viewport service owns every pane; its commands run the
-  // toolbar's view actions (Reset View, Rotate, Flip, Invert) and the
-  // scrollbars on any pane.
+  // toolbar (tools and the view actions Reset View, Rotate, Flip, Invert),
+  // the scrollbars on any pane and the jumps to measurements.
   const runtime = useBasicViewerRuntime();
 
   // A series opened for a navigation (a measurement, an SR or the sidebar)
   // starts at the requested image instead of jumping there after the first.
-  const getPendingNavigationIndex = useCallback((seriesUID: string) => {
-    const pending = pendingSeriesNavigationRef.current;
-    return pending?.seriesUID === seriesUID ? pending.imageIndex : null;
-  }, []);
-
   const {
-    renderingEngineRef,
     viewportInstance,
     viewportEl,
     attachedStack,
@@ -183,7 +165,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     attachedStack,
     viewportReady,
     imageAvailable,
-    renderingEngineRef,
     viewportInstance,
     pendingSeriesNavigationRef,
     setCurrentFrame,
@@ -211,7 +192,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   useViewportAutoFitOnResize({
     viewportEl,
     viewportInstance,
-    renderingEngineRef,
     viewportId,
     enabled: imageAvailable,
     resizeSignal: `${leftPanelWidth}:${rightPanelWidth}:${sidebarCollapsed}:${measurementCollapsed}`,
@@ -226,14 +206,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   const { allMeasurements, setAllMeasurements, handleMeasurementsChange } =
     useMeasurementList({ studyUID, seriesMapRef: mergedSeriesMapRef });
-
-  const safeRenderViewport = useCallback(
-    (vpId = VIEWPORT_ID) => {
-      if (unmountedRef.current) return;
-      renderViewportIfAlive(renderingEngineRef.current, vpId);
-    },
-    [renderingEngineRef]
-  );
 
   const blurViewportActiveElement = useCallback(() => {
     try {
@@ -265,10 +237,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const { loadedSrList, setLoadedSrList, activeSrId, setActiveSrId } =
     useStructuredReports(studyUID);
 
-  useEffect(() => {
-    pendingSeriesNavigationRef.current = null;
-  }, [studyUID]);
-
   const {
     selectedMeasurementUID,
     selectedMeasurementUIDRef,
@@ -281,23 +249,22 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     mergedSeriesMap,
   });
 
-  // Measurement-panel clicks navigate one at a time and only the latest
-  // pending click is kept, so rapid clicks stay deterministic without
-  // dropping the last one. useMeasurementSelector below provides the
-  // handler; the ref always holds the one from the latest render.
-  const handleSelectMeasurementRef = useRef<
-    ((measurement: AnnotationMeasurement) => Promise<unknown> | unknown) | null
-  >(null);
-  const [measurementSelectionQueue] = useState(() =>
-    createLatestWinsQueue<AnnotationMeasurement>({
-      run: async (measurement) => {
-        blurViewportActiveElement();
-        await handleSelectMeasurementRef.current?.(measurement);
-      },
-      shouldSkip: (measurement) =>
-        !measurement || isAnnotationRemovalTombstoned(measurement.annotationUID),
-    })
-  );
+  // Measurement cards and the SR list jump through `measurement.jumpTo`.
+  const { jumpQueue, selectStructuredReport } = useMeasurementNavigation({
+    commands: runtime?.commands ?? null,
+    viewportEl,
+    seriesMapRef: mergedSeriesMapRef,
+    allMeasurements,
+    selectedSeries,
+    setSelectedSeries,
+    pendingSeriesNavigationRef,
+    selectedMeasurementUIDRef,
+    commitSelectedMeasurementUID,
+    setCurrentFrame,
+    setActiveSrId,
+    renderViewport: safeRenderViewport,
+    beforeJump: blurViewportActiveElement,
+  });
 
 
   const { exportSRAsDICOM } = useSrExport({
@@ -328,8 +295,9 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     isAnnotationInteractionActive: hasActiveAnnotationInteraction,
   });
 
-  const { activeTool, handleSelectTool } = useViewerToolMode({
+  const { activeTool } = useViewerToolMode({
     readOnly: isSeriesReadOnly,
+    commands: runtime?.commands ?? null,
   });
 
 
@@ -346,13 +314,13 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
 
   const handleAutoSelectMeasurement = useCallback(
     (uid: string, frameIndex: number) => {
-      // An explicit card-navigation flow always wins over automatic selection
+      // A jump to a measurement always wins over automatic selection
       // emitted while the measurement list is reconciling.
-      if (measurementSelectionQueue.isRunning()) return;
+      if (jumpQueue.isRunning()) return;
       commitSelectedMeasurementUID(uid);
       setCurrentFrame(frameIndex + 1);
     },
-    [commitSelectedMeasurementUID, measurementSelectionQueue, setCurrentFrame]
+    [commitSelectedMeasurementUID, jumpQueue, setCurrentFrame]
   );
 
   // Pass a safe renderer into the measurement bridge
@@ -369,47 +337,15 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   });
 
 
-  useEffect(() => {
-    if (!loadingSeries && !selectedSeries && Object.keys(seriesMap).length > 0) {
-      const defaultSeries = selectDefaultSeriesUID(seriesMap);
-      if (defaultSeries) setSelectedSeries(defaultSeries);
-    }
-  }, [loadingSeries, selectedSeries, seriesMap, setSelectedSeries]);
-
-
   const handleRemoveMeasurement = useMeasurementRemoval({
     studyUID,
     selectedMeasurementUIDRef,
     commitSelectedMeasurementUID,
-    selectionQueue: measurementSelectionQueue,
+    jumpQueue,
     setAllMeasurements,
     forgetMeasurement,
     refreshMeasurements,
     renderViewport: safeRenderViewport,
-  });
-
-
-  const {
-    handleSelectMeasurement,
-    handleSelectSr,
-  } = useMeasurementSelector({
-    renderingEngineRef,
-    viewportInstance,
-    viewportEl,
-    viewportId: VIEWPORT_ID,
-    mergedSeriesMapRef,
-    allMeasurements,
-    selectedSeries,
-    pendingSeriesNavigationRef,
-    setSelectedSeries,
-    setSelectedMeasurementUID: commitSelectedMeasurementUID,
-    setCurrentFrame,
-    setActiveSrId,
-    safeRenderViewport,
-    selectedMeasurementUIDRef,
-  });
-  useLayoutEffect(() => {
-    handleSelectMeasurementRef.current = handleSelectMeasurement;
   });
 
 
@@ -423,27 +359,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     selectedSeries,
     renderViewport: safeRenderViewport,
   });
-
-  const handleSelectImageSeries = useCallback(
-    (uid: string) => {
-      pendingSeriesNavigationRef.current = {
-        seriesUID: uid,
-        imageIndex: 0,
-      };
-      setIsPlaying(false);
-      setCurrentFrame(1);
-      setSelectedSeries(uid);
-    },
-    [setCurrentFrame]
-  );
-
-  const handleSelectMobileImageSeries = useCallback(
-    (uid: string) => {
-      handleSelectImageSeries(uid);
-      setMobileSeriesOpen(false);
-    },
-    [handleSelectImageSeries]
-  );
 
   if (seriesError) {
     return (
@@ -475,24 +390,21 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       selectedSeries={selectedSeries}
       onActiveViewportSeriesChange={setActiveSeriesUID}
       onVisibleViewportSeriesChange={handleVisibleSeriesChange}
-      onSelectSeries={handleSelectImageSeries}
-      onSelectMobileSeries={handleSelectMobileImageSeries}
+      onSelectSeries={selectImageSeries}
+      onSelectMobileSeries={selectMobileImageSeries}
       sidebarCollapsed={sidebarCollapsed}
       setSidebarCollapsed={setSidebarCollapsed}
       mobileSeriesOpen={mobileSeriesOpen}
       setMobileSeriesOpen={setMobileSeriesOpen}
       loadedSrList={loadedSrList}
       activeSrId={activeSrId}
-      onSelectSr={handleSelectSr}
+      onSelectSr={selectStructuredReport}
       mobileMeasurementsOpen={mobileMeasurementsOpen}
       setMobileMeasurementsOpen={setMobileMeasurementsOpen}
       measurements={measurementsForPanel}
       measurementCollapsed={measurementCollapsed}
       setMeasurementCollapsed={setMeasurementCollapsed}
       onUpdateLabel={updateLabel}
-      onSelectMeasurement={(m) => {
-        void measurementSelectionQueue.enqueue(m);
-      }}
       onRemoveMeasurement={handleRemoveMeasurement}
       hiddenMeasurements={hiddenMeasurements}
       onToggleVisibility={toggleVisibility}
@@ -502,7 +414,6 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
       viewportEl={viewportEl}
       selectedMeasurementUID={selectedMeasurementUID}
       activeTool={activeTool}
-      onSelectTool={handleSelectTool}
       viewportCommands={runtime?.commands ?? null}
       viewportService={runtime?.viewport ?? null}
       isPlaying={isPlaying}
