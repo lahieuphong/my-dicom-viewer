@@ -1,17 +1,10 @@
 // Removing measurements in the basic-viewer mode.
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type Dispatch,
-  type MutableRefObject,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
 import { annotation as csAnnotation } from '@cornerstonejs/tools';
 
-import type { AnnotationMeasurement } from '@/platform/core';
+import type { MeasurementListUpdate } from '@/platform/core';
 import { releaseMeasurementAnnotationStyle } from '@/lib/cornerstone/measurementStyles';
 import { safeRemoveAnnotationByUID } from '@/lib/viewer/annotationHelpers';
 import { createSingleFlight } from '@/lib/utils/asyncQueues';
@@ -31,7 +24,7 @@ export function useMeasurementRemoval({
   selectedMeasurementUIDRef,
   commitSelectedMeasurementUID,
   jumpQueue,
-  setAllMeasurements,
+  updateMeasurements,
   forgetMeasurement,
   refreshMeasurements,
   renderViewport,
@@ -42,7 +35,7 @@ export function useMeasurementRemoval({
   jumpQueue: {
     dropPending: (predicate: (jump: MeasurementJump) => boolean) => void;
   };
-  setAllMeasurements: Dispatch<SetStateAction<AnnotationMeasurement[]>>;
+  updateMeasurements: (update: MeasurementListUpdate) => void;
   forgetMeasurement: (annotationUID: string) => void;
   refreshMeasurements: () => void;
   renderViewport: () => void;
@@ -77,7 +70,7 @@ export function useMeasurementRemoval({
             ),
           forgetRemoved: (annotationUID) => {
             releaseMeasurementAnnotationStyle(annotationUID);
-            setAllMeasurements((previous) =>
+            updateMeasurements((previous) =>
               previous.filter(
                 (measurement) => measurement.annotationUID !== annotationUID
               )
@@ -99,7 +92,7 @@ export function useMeasurementRemoval({
       renderViewport,
       selectedMeasurementUIDRef,
       jumpQueue,
-      setAllMeasurements,
+      updateMeasurements,
     ]
   );
 }

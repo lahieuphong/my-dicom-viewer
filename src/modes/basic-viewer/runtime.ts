@@ -3,6 +3,7 @@
 import { VIEWPORT_ID } from '@/constants/viewport';
 import {
   InMemoryMeasurementService,
+  MeasurementList,
   createViewerRuntime,
   type AnnotationMeasurement,
 } from '@/platform/core';
@@ -15,6 +16,10 @@ import {
 } from '@/extensions/cornerstone';
 import { staticDicomDataSource } from '@/extensions/static-dicom-data-source';
 
+type MeasurementData = AnnotationMeasurement['data'];
+
+const MEASUREMENT_LIST = 'measurementList';
+
 /**
  * Static OHIF-style composition for the basic viewer: one runtime per
  * mounted viewer (useBasicViewerRuntime). Its viewport service owns every
@@ -23,24 +28,38 @@ import { staticDicomDataSource } from '@/extensions/static-dicom-data-source';
  * the other panes'. The mode's hooks register the commands that act on its
  * state: `tool.activate` (useViewerToolMode), the `cine.*` commands
  * (useViewerCine) and `measurement.jumpTo` (useMeasurementNavigation).
+ *
+ * Its measurement service holds the study's measurements; the measurement
+ * list (getMeasurementList) is how the mode reads and writes them.
  */
 export function createBasicViewerRuntime(viewerId: string) {
+  const measurements = new InMemoryMeasurementService<MeasurementData>();
   const runtime = createViewerRuntime<
     CornerstoneCommandSchema,
     HTMLDivElement,
-    AnnotationMeasurement['data']
+    MeasurementData
   >({
     viewerId,
     commandManager: createCornerstoneCommandManager(),
     viewportService: createStackViewportService({ renderAlone: [VIEWPORT_ID] }),
-    measurementService: new InMemoryMeasurementService(),
+    measurementService: measurements,
   });
 
   registerViewportCommands(runtime.commands, { viewportService: runtime.viewport });
   runtime.displaySets.registerSopClassHandler(stackSopClassHandler);
   runtime.registerService('dataSource', staticDicomDataSource);
+  // Registered after the measurement service, so it is disposed before it.
+  runtime.registerService(MEASUREMENT_LIST, new MeasurementList(measurements));
 
   return runtime;
 }
 
 export type BasicViewerRuntime = ReturnType<typeof createBasicViewerRuntime>;
+export type BasicViewerMeasurementList = MeasurementList<MeasurementData>;
+
+/** The runtime's measurement list; null without a runtime or after it is disposed. */
+export function getMeasurementList(
+  runtime: BasicViewerRuntime | null
+): BasicViewerMeasurementList | null {
+  return runtime?.getService<BasicViewerMeasurementList>(MEASUREMENT_LIST) ?? null;
+}

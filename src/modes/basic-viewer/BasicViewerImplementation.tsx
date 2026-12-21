@@ -27,6 +27,7 @@ import {
   useViewportRenderRequest,
   useWorkspaceSeries,
 } from './application';
+import { getMeasurementList } from './runtime';
 
 import { VIEWPORT_ID } from '@/constants/viewport';
 
@@ -206,8 +207,13 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   );
   // -------------------------------------------------
 
-  const { allMeasurements, setAllMeasurements, handleMeasurementsChange } =
-    useMeasurementList({ studyUID, seriesMapRef: mergedSeriesMapRef });
+  // The runtime's measurement service holds the list; the panel reads it here.
+  const { allMeasurements, updateMeasurements, handleMeasurementsChange } =
+    useMeasurementList({
+      measurementList: getMeasurementList(runtime),
+      studyUID,
+      seriesMapRef: mergedSeriesMapRef,
+    });
 
   const blurViewportActiveElement = useCallback(() => {
     try {
@@ -256,7 +262,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     commands,
     viewportEl,
     seriesMapRef: mergedSeriesMapRef,
-    allMeasurements,
+    measurements: runtime?.measurements ?? null,
     selectedSeries,
     setSelectedSeries,
     pendingSeriesNavigationRef,
@@ -272,7 +278,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
   const { exportSRAsDICOM } = useSrExport({
     allMeasurements,
     mergedSeriesMap,
-    setAllMeasurements,
+    updateMeasurements,
     refreshMeasurements,
     studyReports,
     onStudyReportsSkipped: notifyStudyReportsSkipped,
@@ -357,7 +363,7 @@ const BasicViewerImplementation = ({ studyUID }: { studyUID: string }) => {
     selectedMeasurementUIDRef,
     commitSelectedMeasurementUID,
     jumpQueue,
-    setAllMeasurements,
+    updateMeasurements,
     forgetMeasurement,
     refreshMeasurements,
     renderViewport: safeRenderViewport,

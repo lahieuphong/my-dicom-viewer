@@ -7,7 +7,11 @@ import { annotation as csAnnotation } from '@cornerstonejs/tools';
 import type { AnnotationMeasurement } from '@/hooks/useMeasurements';
 import { releaseMeasurementAnnotationStyle } from '@/lib/cornerstone/measurementStyles';
 import { safeRemoveAnnotationByUID } from '@/lib/viewer/annotationHelpers';
-import type { LocalStructuredReport, Series } from '@/platform/core';
+import type {
+  LocalStructuredReport,
+  MeasurementListUpdate,
+  Series,
+} from '@/platform/core';
 
 import {
   buildStructuredReport,
@@ -49,13 +53,8 @@ type LocalReportEntry = {
 type UseSrExportDeps = {
   allMeasurements: AnnotationMeasurement[];
   mergedSeriesMap: Record<string, SeriesMapEntry>;
-  setAllMeasurements: (
-    measurements:
-      | AnnotationMeasurement[]
-      | ((
-          previous: AnnotationMeasurement[]
-        ) => AnnotationMeasurement[])
-  ) => void;
+  /** Writes the viewer's measurement list: a whole list or a function of it. */
+  updateMeasurements: (update: MeasurementListUpdate) => void;
   refreshMeasurements?: () => void;
   /** SR files already in the study; hydrated and listed once per study. */
   studyReports?: readonly StudyReport[];
@@ -152,7 +151,7 @@ function addHydratedAnnotations(
 export function useSrExport({
   allMeasurements,
   mergedSeriesMap,
-  setAllMeasurements,
+  updateMeasurements,
   refreshMeasurements,
   studyReports = NO_STUDY_REPORTS,
   onStudyReportsSkipped,
@@ -265,7 +264,7 @@ export function useSrExport({
           },
         ]);
 
-        setAllMeasurements((previous) => {
+        updateMeasurements((previous) => {
           const byUID = new Map(
             previous.map((measurement) => [
               measurement.annotationUID,
@@ -292,7 +291,7 @@ export function useSrExport({
     },
     [
       refreshMeasurements,
-      setAllMeasurements,
+      updateMeasurements,
       setLoadedSrList,
     ]
   );
@@ -370,14 +369,14 @@ export function useSrExport({
       setLoadedSrList((previous) =>
         previous.filter((item) => item.id !== reportSeriesUID)
       );
-      setAllMeasurements((previous) =>
+      updateMeasurements((previous) =>
         previous.filter(
           (measurement) => !annotationUIDs.has(measurement.annotationUID)
         )
       );
     },
     [
-      setAllMeasurements,
+      updateMeasurements,
       setLoadedSrList,
     ]
   );

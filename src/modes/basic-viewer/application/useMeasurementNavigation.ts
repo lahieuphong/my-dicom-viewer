@@ -23,7 +23,7 @@ import {
 } from '@/extensions/cornerstone';
 import { createLatestWinsQueue } from '@/lib/utils/asyncQueues';
 import { navigateToMeasurement } from '@/lib/viewer/measurementNavigation';
-import type { CommandManager } from '@/platform/core';
+import type { CommandManager, MeasurementService } from '@/platform/core';
 
 import type { PendingSeriesNavigation } from './useSelectedSeriesLoading';
 import type { SeriesMapEntry } from './useSeriesLoader';
@@ -36,7 +36,8 @@ type MeasurementNavigationArgs = {
   commands: CommandManager<CornerstoneCommandSchema> | null;
   viewportEl: HTMLDivElement | null;
   seriesMapRef: RefObject<Record<string, SeriesMapEntry>>;
-  allMeasurements: AnnotationMeasurement[];
+  /** The runtime's measurement service; null until the runtime exists. */
+  measurements: MeasurementService<AnnotationMeasurement['data']> | null;
   selectedSeries: string;
   setSelectedSeries: Dispatch<SetStateAction<string>>;
   pendingSeriesNavigationRef: MutableRefObject<PendingSeriesNavigation | null>;
@@ -55,7 +56,8 @@ type MeasurementNavigationArgs = {
  * describes how). Jumps run one at a time and only the latest waiting one is
  * kept, so rapid clicks stay deterministic without dropping the last one;
  * the command resolves once no jump is left. Each jump reads the viewer's
- * state as it is when the jump starts.
+ * state as it is when the jump starts, and the measurement from the
+ * runtime's measurement service.
  *
  * selectStructuredReport opens an SR at its first measurement through the
  * same queue, or closes the open SR; either stops the running jump at its
@@ -73,9 +75,7 @@ export function useMeasurementNavigation(args: MeasurementNavigationArgs) {
     const jump = async ({ annotationUID }: MeasurementJump) => {
       const viewer = latestRef.current;
       viewer.beforeJump?.();
-      const measurement = viewer.allMeasurements.find(
-        (candidate) => candidate.annotationUID === annotationUID
-      );
+      const measurement = viewer.measurements?.get(annotationUID);
       if (!measurement) return;
 
       const jumpId = ++latestJump;
@@ -138,10 +138,10 @@ export function useMeasurementNavigation(args: MeasurementNavigationArgs) {
       if (!srId) {
         viewer.pendingSeriesNavigationRef.current = null;
         viewer.setActiveSrId(null);
-        const selected = viewer.allMeasurements.find(
-          (measurement) =>
-            measurement.annotationUID === viewer.selectedMeasurementUIDRef.current
-        );
+        const selectedUID = viewer.selectedMeasurementUIDRef.current;
+        const selected = selectedUID
+          ? viewer.measurements?.get(selectedUID)
+          : undefined;
         if (selected?.metadata?.reportSeriesUID) {
           viewer.commitSelectedMeasurementUID(null);
         }
@@ -149,9 +149,9 @@ export function useMeasurementNavigation(args: MeasurementNavigationArgs) {
         return;
       }
 
-      const first = viewer.allMeasurements.find(
-        (measurement) => measurement.metadata?.reportSeriesUID === srId
-      );
+      const first = viewer.measurements
+        ?.getAll()
+        .find((measurement) => measurement.metadata?.reportSeriesUID === srId);
       if (!first) return;
       viewer.setActiveSrId(srId);
       await navigation.queue.enqueue({ annotationUID: first.annotationUID });
