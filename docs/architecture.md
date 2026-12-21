@@ -265,6 +265,12 @@ Mỗi bước migration kiến trúc phải tuân thủ:
   cục 1×1, tức cả viewer đã về trạng thái ban đầu sau khi đã hiện đủ 1×2) không
   chẩn đoán được vì thiếu các thông tin này; sáu lần chạy lại trên SwiftShader
   không tái hiện.
+- Cuối mỗi lần chạy, runner liệt kê các file nguồn (`src/`, `next.config.ts`,
+  `package.json`, `tsconfig.json`) bị sửa trong lúc chạy, vì `next dev` rebuild
+  và reload trang đang test mỗi khi có file đổi. Một lần SwiftShader chỉ qua
+  11/17 vì một phiên khác sửa các file đăng nhập trong cùng checkout giữa
+  chừng: failure context cho thấy `[Fast Refresh] rebuilding` và document trẻ
+  hơn trang khoảng 25 s. Chạy lại khi không còn ai sửa file thì qua 17/17.
 - Cornerstone tools coi lần nhả chuột trong vòng 200 ms sau khi nhấn là click
   (`MOUSE_CLICK`), không phải `MOUSE_UP`. `page.drag` của harness nhanh hơn thế;
   bước nào cần `MOUSE_UP` (pane chính chỉ nhớ Window/Level khi nhả chuột) phải
@@ -404,8 +410,10 @@ xóa, logic nằm trong hàm thuần `removeMeasurement`). Thêm vào đó là
 giữ từ snapshot của `useMeasurements`, giữ nguyên mảng cũ khi không có gì đổi),
 `useStructuredReports` (các SR tạo trong phiên hoặc có sẵn trong study và SR
 đang mở),
-`useCinePlayback` và `useViewportFrameNavigation` (cine, frame theo viewport và
-handler đổi frame), `useWorkspaceSeries` (series của pane đang active và các
+`useCinePlayback` và `useViewportFrameNavigation` (trạng thái phát và fps của
+cine, frame theo viewport và handler đổi frame), `useViewerCine` (cine của pane
+chính: panel, việc chuẩn bị stack của `useCine`, khóa tương tác và các command
+cine), `useWorkspaceSeries` (series của pane đang active và các
 series đang hiện), `useSeriesNavigation` (điều hướng đang chờ: series và ảnh
 mà pane chính sẽ mở series ở đó; chọn series mặc định; chọn series từ sidebar)
 và `useViewportRenderRequest` (yêu cầu một pane render; bỏ qua sau khi viewer
@@ -456,15 +464,21 @@ Còn lại:
   riêng đọc viewport của pane. Không hook nào còn giữ `renderingEngineRef`:
   auto-fit lấy engine từ viewport (`getRenderingEngine`), còn render và điều
   hướng tìm pane theo id.
-- Phase 1: runtime đã được dùng cho toolbar (chọn tool và các thao tác xem
-  Rotate, Flip, Invert, Reset View), cho thanh cuộn của mọi pane
+- Phase 1: runtime đã được dùng cho toolbar (chọn tool, các thao tác xem
+  Rotate, Flip, Invert, Reset View và cine), cho thanh cuộn của mọi pane
   (`viewport.setImageIndex`), cho việc nhảy tới measurement và cho lifecycle
-  của mọi pane (viewport service). Cine và `viewport.capture` chưa đi qua
-  command. Trạng thái cine đang chia đôi: workspace giữ panel, việc chuẩn bị và
-  khóa tương tác, còn mode giữ trạng thái phát và fps. Một command bật/tắt phát
-  sẽ bị effect của workspace tắt ngay khi panel đóng, nên cần gom trạng thái
-  cine về một chỗ trước. Display set service (các pane tự dựng display set từ
-  series) và measurement service của runtime chưa có consumer.
+  của mọi pane (viewport service). Trạng thái cine không còn chia đôi giữa
+  workspace và mode: `useViewerCine` của mode giữ panel, việc chuẩn bị và khóa
+  tương tác, và đăng ký `cine.toggle` (mở hoặc đóng, luôn ở trạng thái dừng),
+  `cine.setPlaying` (chỉ phát khi panel mở trên stack đã chuẩn bị xong, như nút
+  Play) và `cine.setFrameRate`. Workspace chỉ nhận `CineViewState` để hiển thị.
+  Regression `cine` kiểm Play/Pause, hạ tốc độ xuống 1 FPS (tốc độ phải tới
+  Cornerstone, không chỉ đổi số trên control) và Escape đóng cine; trước đó
+  chỉ `invert` mở cine. `viewport.capture` đã bị bỏ khỏi schema: hộp thoại
+  Capture đọc element của pane để lấy kích thước và ảnh xem trước, và chưa nơi
+  nào khác cần chụp ảnh; khi có (phím tắt, xuất báo cáo) thì thêm lại command.
+  Display set service (các pane tự dựng display set từ series) và measurement
+  service của runtime chưa có consumer.
 - Phase 3–4: `BasicViewerImplementation.tsx` (437 dòng) chủ yếu còn là phần nối
   các hook. Nếu đường pane chính bỏ qua ảnh đã hiện, đường
   series khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho

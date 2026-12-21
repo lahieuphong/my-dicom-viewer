@@ -53,6 +53,8 @@ yarn test:cdp --gpu                   # Chrome on the hardware GPU
 The runner loads the viewer once before the regressions and reloads it if
 the first image does not appear, so that dev-server race cannot fail the
 first regression.
+`next dev` reloads the pages under test whenever a source file changes, so
+the runner ends by naming any source file changed during the run.
 
 Three regressions need data the demo study set lacks (a non-square series,
 two series in different frames of reference, and SRs already in the study:
