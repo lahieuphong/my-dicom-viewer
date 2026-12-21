@@ -67,6 +67,7 @@ export default function SharedHeader({
       .join('')
       .slice(0, 2)
       .toUpperCase();
+  const initials = username ? getFallback(username) : 'HP';
 
   return (
     <>
@@ -150,23 +151,18 @@ export default function SharedHeader({
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
-                      className="p-0 h-10 w-10 rounded-full hover:bg-muted transition-colors"
+                      aria-label="Tài khoản"
+                      className="size-9 rounded-full border border-border p-0 text-sm font-semibold hover:bg-muted"
                     >
-                      <div className="flex items-center justify-center p-1 h-full w-full rounded-full bg-gradient-to-tr from-pink-500 via-yellow-500 to-purple-500">
-                        <Avatar className="h-8 w-8 bg-card text-foreground">
-                          <AvatarFallback>
-                            {username ? getFallback(username) : 'HP'}
-                          </AvatarFallback>
-                        </Avatar>
-                      </div>
+                      {initials}
                     </Button>
                   </DropdownMenuTrigger>
 
                   <DropdownMenuContent className="w-48 bg-card text-foreground border border-border">
                     <div className="flex items-center px-4 py-2">
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback>
-                          {username ? getFallback(username) : 'HP'}
+                      <Avatar className="size-8 border border-border">
+                        <AvatarFallback className="bg-transparent text-xs font-semibold">
+                          {initials}
                         </AvatarFallback>
                       </Avatar>
                       <span className="ml-2 font-medium">
