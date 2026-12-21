@@ -135,13 +135,12 @@ whose files have not been loaded yet; without it, only loaded slices can be
 matched. Panes in different frames of reference have no common coordinates:
 they keep the offset between the slices they showed when sync was turned on.
 
-## Optional Environment
+## Login
 
-Login proxy support requires:
-
-```bash
-AUTH_BACKEND_BASE_URL=https://your-backend-url
-```
+The login page accepts one demo account, `admin` / `Aa123456@`, and comes
+filled with it. It names the user in the header and guards nothing; see
+[docs/vercel-deployment.md](docs/vercel-deployment.md) before connecting real
+patient data.
 
 ## Vercel
 

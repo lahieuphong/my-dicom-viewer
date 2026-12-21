@@ -40,7 +40,6 @@ Configure variables separately for Preview and Production:
 | --- | --- | --- |
 | `NEXT_PUBLIC_PACS_API_BASE` | public/build-time | Required for the recommended remote deployment; must be an absolute HTTPS URL. |
 | `NEXT_PUBLIC_DICOM_ASSET_BASE` | public/build-time | Optional base for relative instance URLs. Prefer absolute signed URLs instead. |
-| `AUTH_BACKEND_BASE_URL` | server-only/runtime | Required only when the current login proxy is enabled; must be reachable from Vercel over HTTPS. |
 | `ALLOW_EMPTY_DATA_SOURCE` | server-only/build-time | Optional explicit opt-in (`1` or `true`) for a UI-only deployment with an empty studies list. |
 
 Never place credentials, API keys, or bearer tokens in a `NEXT_PUBLIC_*`
@@ -82,8 +81,10 @@ the complete clinical index in one response.
 
 ## Security and clinical-data release gate
 
-The current login flow stores the upstream token in `localStorage`; it is not yet
-a production authorization boundary. Before any real patient data is connected:
+The current login accepts one fixed demo account (`admin` / `Aa123456@`, in
+`src/features/auth/demoAccount.ts`) and the form comes filled with it. It only
+names the user in the header and keeps that name in `localStorage`; it is not an
+authorization boundary. Before any real patient data is connected:
 
 1. Replace it with a server-managed session using `HttpOnly`, `Secure`, and
    appropriate `SameSite` cookies.

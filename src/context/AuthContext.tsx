@@ -10,46 +10,33 @@ import {
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
-interface AuthState {
-  token: string | null;
-  username: string | null;
-}
+const USERNAME_KEY = 'username';
 
-interface AuthContextType extends AuthState {
-  login: (token: string, username: string) => void;
+interface AuthContextType {
+  username: string | null;
+  login: (username: string) => void;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const router = useRouter();
 
-  // On mount, read from localStorage
   useEffect(() => {
-    const storedToken = localStorage.getItem('authToken');
-    const storedUsername = localStorage.getItem('username');
-    if (storedToken) {
-      setToken(storedToken);
-      setUsername(storedUsername);
-    }
+    setUsername(localStorage.getItem(USERNAME_KEY));
   }, []);
 
-  const login = (newToken: string, user: string) => {
-    localStorage.setItem('authToken', newToken);
-    localStorage.setItem('username', user);
-    setToken(newToken);
-    setUsername(user);
+  const login = (name: string) => {
+    localStorage.setItem(USERNAME_KEY, name);
+    setUsername(name);
     toast.success('Đăng nhập thành công 🎉');
     router.replace('/studies');
   };
 
   const logout = () => {
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('username');
-    setToken(null);
+    localStorage.removeItem(USERNAME_KEY);
     setUsername(null);
     toast.success('Đăng xuất thành công');
 
@@ -59,13 +46,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ token, username, login, logout }}>
+    <AuthContext.Provider value={{ username, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
-// Custom hook
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {

@@ -1,72 +1,55 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
+import { toast } from 'sonner';
+
 import { Button } from '@/components/ui/button';
 import {
-  Card, CardHeader, CardTitle, CardDescription,
-  CardContent, CardFooter
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loading } from '@/components/ui/loading';
-import { Toaster } from '@/components/ui/sonner';
-import { useAuth } from '@/features/auth';
+import { DEMO_ACCOUNT, useAuth } from '@/features/auth';
 import { AppFooter, AppHeader } from '@/platform/ui';
-import { toast } from 'sonner';
+
+type LoginResponse = { username?: string; message?: string };
 
 export default function LoginPage() {
   const { login } = useAuth();
-
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [username, setUsername] = useState<string>(DEMO_ACCOUNT.username);
+  const [password, setPassword] = useState<string>(DEMO_ACCOUNT.password);
   const [showPassword, setShowPassword] = useState(false);
-  const [fallback, setFallback] = useState('HP');
+  const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    const u = localStorage.getItem('username');
-    if (u) {
-      setUsername(u);
-      setFallback(getFallback(u));
-    }
-  }, []);
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitting(true);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
     try {
-      const res = await fetch('/api/auth/login', {
+      const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ UserID: username, Password: password }),
+        body: JSON.stringify({ username: username.trim(), password }),
       });
+      const data: LoginResponse = await response.json().catch(() => ({}));
 
-      const result = await res.json();
-
-      if (!res.ok || result.result !== 1) {
-        const msg = typeof result.data === 'string'
-          ? result.data
-          : result.data?.message || 'Đăng nhập thất bại';
-        throw new Error(msg);
+      if (response.ok && data.username) {
+        // The overlay stays up until /studies replaces this page.
+        login(data.username);
+        return;
       }
-
-      // ✅ Gọi login từ context
-      login(result.data.token, username);
-      return;
-    } catch (err: any) {
-      toast.error(err.message || 'Đã có lỗi xảy ra');
-    } finally {
-      setLoading(false);
+      toast.error(data.message ?? 'Đăng nhập thất bại');
+    } catch {
+      toast.error('Không kết nối được máy chủ, vui lòng thử lại');
     }
+    setSubmitting(false);
   };
-
-  const getFallback = (name: string) =>
-    name
-      .split(' ')
-      .map(n => n[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
 
   return (
     <div className="flex flex-col h-screen">
@@ -80,7 +63,7 @@ export default function LoginPage() {
       />
 
       <main className="flex-1 flex items-center justify-center px-4 sm:px-6 md:px-12 py-8 sm:py-12">
-        {loading && <Loading fullScreen message="Đang đăng nhập..." />}
+        {submitting && <Loading fullScreen message="Đang đăng nhập..." />}
 
         <Card className="w-full max-w-sm sm:max-w-md md:max-w-lg border border-gray-200 dark:border-zinc-700 shadow-xl">
           <CardHeader className="pt-6 pb-4 px-4 sm:px-6">
@@ -98,13 +81,10 @@ export default function LoginPage() {
                 <Label htmlFor="username">Tên đăng nhập</Label>
                 <Input
                   id="username"
-                  type="text"
                   value={username}
-                  onChange={e => {
-                    setUsername(e.target.value);
-                    setFallback(getFallback(e.target.value));
-                  }}
+                  onChange={(event) => setUsername(event.target.value)}
                   required
+                  autoComplete="username"
                   placeholder="Nhập tên đăng nhập..."
                   className="h-10 sm:h-12"
                 />
@@ -117,22 +97,20 @@ export default function LoginPage() {
                     id="password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={e => setPassword(e.target.value)}
+                    onChange={(event) => setPassword(event.target.value)}
                     required
+                    autoComplete="current-password"
                     placeholder="Nhập mật khẩu..."
                     className="h-10 sm:h-12 pr-10"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2"
+                    onClick={() => setShowPassword((shown) => !shown)}
+                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-zinc-400"
                     tabIndex={-1}
                   >
-                    {showPassword ? (
-                      <i className="fas fa-eye-slash text-gray-500 dark:text-zinc-400" />
-                    ) : (
-                      <i className="fas fa-eye text-gray-500 dark:text-zinc-400" />
-                    )}
+                    <i className={showPassword ? 'fas fa-eye-slash' : 'fas fa-eye'} />
                   </button>
                 </div>
               </div>
@@ -142,9 +120,9 @@ export default function LoginPage() {
               <Button
                 type="submit"
                 className="w-full h-10 sm:h-12 text-sm sm:text-base"
-                disabled={loading}
+                disabled={submitting}
               >
-                {loading ? `Đang đăng nhập với ${fallback}…` : 'Đăng nhập'}
+                Đăng nhập
               </Button>
             </CardFooter>
           </form>
@@ -152,7 +130,6 @@ export default function LoginPage() {
       </main>
 
       <AppFooter />
-      <Toaster />
     </div>
   );
 }

@@ -13,7 +13,6 @@ const warnings = [];
 const pacsApiBase = process.env.NEXT_PUBLIC_PACS_API_BASE?.trim() ?? '';
 const dicomAssetBase =
   process.env.NEXT_PUBLIC_DICOM_ASSET_BASE?.trim() ?? '';
-const authBackendBase = process.env.AUTH_BACKEND_BASE_URL?.trim() ?? '';
 const allowEmptyDataSourceValue =
   process.env.ALLOW_EMPTY_DATA_SOURCE?.trim().toLowerCase() ?? '';
 const allowEmptyDataSource = ['1', 'true'].includes(allowEmptyDataSourceValue);
@@ -149,7 +148,6 @@ function readManifestStatus() {
 
 validateBaseUrl('NEXT_PUBLIC_PACS_API_BASE', pacsApiBase);
 validateBaseUrl('NEXT_PUBLIC_DICOM_ASSET_BASE', dicomAssetBase);
-validateBaseUrl('AUTH_BACKEND_BASE_URL', authBackendBase);
 
 const nodeMajor = Number.parseInt(process.versions.node.split('.')[0] ?? '', 10);
 if (nodeMajor !== 24) {
@@ -183,10 +181,6 @@ if (!isVercelBuild && !pacsApiBase && !hasUsableManifest) {
   warnings.push(
     'No PACS API or usable local manifest is available; the studies list will be empty.'
   );
-}
-
-if (!authBackendBase) {
-  warnings.push('AUTH_BACKEND_BASE_URL is unset; the login endpoint is unavailable.');
 }
 
 const dataSource = pacsApiBase
