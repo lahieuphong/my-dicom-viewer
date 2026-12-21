@@ -93,7 +93,8 @@ Public root xuất:
 - Contracts: `StudyDataSource`, `SopClassHandler`, `ViewportService`,
   `MeasurementService`, `Disposable`.
 - Services: `DisplaySetService`, `CommandManager`,
-  `InMemoryMeasurementService`.
+  `InMemoryMeasurementService`, `MeasurementList` (danh sách measurement của
+  một `MeasurementService` dưới dạng external store cho UI).
 - Per-viewer lifecycle boundary: `ViewerRuntime`.
 
 Domain model không được khai báo lại trong component, hook, HTTP client hay
@@ -407,7 +408,9 @@ và selection gốc của Cornerstone; phải gọi sau `useMeasurementBridge`, 
 selection gốc chỉ theo annotation đang hiện) và `useMeasurementRemoval` (luồng
 xóa, logic nằm trong hàm thuần `removeMeasurement`). Thêm vào đó là
 `useStudyMeta` (metadata của study), `useMeasurementList` (danh sách measurement
-giữ từ snapshot của `useMeasurements`, giữ nguyên mảng cũ khi không có gì đổi),
+của study: nằm trong measurement service của runtime, đọc qua `MeasurementList`
+bằng `useSyncExternalStore`; snapshot của `useMeasurements` không đổi gì thì
+không ghi gì, nên không render lại),
 `useStructuredReports` (các SR tạo trong phiên hoặc có sẵn trong study và SR
 đang mở),
 `useCinePlayback` và `useViewportFrameNavigation` (trạng thái phát và fps của
@@ -430,7 +433,10 @@ Nhảy tới measurement là command `measurement.jumpTo` với input
 `{ annotationUID }`; measurement tự ghi pane và ảnh của nó. Card của panel gọi
 command này; `useMeasurementNavigation` của mode đăng ký nó và cho các lần nhảy
 chạy lần lượt, chỉ giữ lần chờ mới nhất. Mở SR cũng đi qua hàng đợi đó, nên
-auto-select của `useMeasurementBridge` cũng nhường cho lần nhảy của SR. Phần
+auto-select của `useMeasurementBridge` cũng nhường cho lần nhảy của SR. Mở hay
+đóng SR dừng lần nhảy đang chạy ở bước kế tiếp và bỏ lần đang chờ: trước đây
+lần chờ vẫn chạy sau khi đóng và mở lại SR của nó (regression `sr-study-report`
+đổi SR rồi đóng trong cùng một task để giữ lỗi này không quay lại). Phần
 điều hướng là hàm thuần `navigateToMeasurement` (`lib/viewer/measurementNavigation`,
 có unit test với viewport và annotation giả). Hàm này thử lần lượt ba đường
 (pane đã vẽ measurement, pane chính khi đang hiện series đó, series khác) và tìm
@@ -473,13 +479,19 @@ Còn lại:
   `cine.setPlaying` (chỉ phát khi panel mở trên stack đã chuẩn bị xong, như nút
   Play) và `cine.setFrameRate`. Workspace chỉ nhận `CineViewState` để hiển thị.
   Regression `cine` kiểm Play/Pause, hạ tốc độ xuống 1 FPS (tốc độ phải tới
-  Cornerstone, không chỉ đổi số trên control) và Escape đóng cine; trước đó
+  Cornerstone, không chỉ đổi số trên control), Escape đóng cine, và mở SR khi
+  cine đang phát thì cine đóng và pane đứng ở ảnh của measurement; trước đó
   chỉ `invert` mở cine. `viewport.capture` đã bị bỏ khỏi schema: hộp thoại
   Capture đọc element của pane để lấy kích thước và ảnh xem trước, và chưa nơi
   nào khác cần chụp ảnh; khi có (phím tắt, xuất báo cáo) thì thêm lại command.
-  Display set service (các pane tự dựng display set từ series) và measurement
-  service của runtime chưa có consumer.
-- Phase 3–4: `BasicViewerImplementation.tsx` (437 dòng) chủ yếu còn là phần nối
+  Measurement service của runtime giữ danh sách measurement của study: panel
+  đọc qua `MeasurementList` (runtime đăng ký nó sau service, nên nó được dispose
+  trước và bỏ qua mọi lần ghi đến muộn), còn `measurement.jumpTo` và việc mở SR
+  tìm measurement bằng `get`/`getAll` của service. Snapshot từ Cornerstone vẫn
+  đi qua `useMeasurements` rồi `mergeMeasurementSnapshot`; chưa có adapter
+  annotation ghi thẳng vào service. Display set service (các pane tự dựng
+  display set từ series) vẫn chưa có consumer.
+- Phase 3–4: `BasicViewerImplementation.tsx` (455 dòng) chủ yếu còn là phần nối
   các hook. Nếu đường pane chính bỏ qua ảnh đã hiện, đường
   series khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho
   series đang hiện; regression không bắt được, nhưng lần điều hướng sau (sidebar
