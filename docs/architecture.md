@@ -406,45 +406,68 @@ giữ từ snapshot của `useMeasurements`, giữ nguyên mảng cũ khi không
 đang mở),
 `useCinePlayback` và `useViewportFrameNavigation` (cine, frame theo viewport và
 handler đổi frame), `useWorkspaceSeries` (series của pane đang active và các
-series đang hiện). `safeRenderViewport` dùng hàm thuần `renderViewportIfAlive`
-(`lib/viewer/safeRender`, có unit test), bỏ qua engine đã bị hủy theo
-`hasBeenDestroyed` của Cornerstone. Danh sách của panel là hàm thuần `listPanelMeasurements`
-(có unit test). Hàng đợi chọn measurement
-và việc gộp các lần xóa trùng dùng helper thuần `lib/utils/asyncQueues`. Chờ annotation xuất hiện trong state của
-Cornerstone (`ensureAnnotationAvailable`) dùng event `ANNOTATION_ADDED` thay vì
-poll; đường chờ này có unit test, vì với dữ liệu mẫu annotation luôn có sẵn khi
-điều hướng. `useMeasurementSelector` thử lần lượt ba đường điều hướng có tên
-(pane đã vẽ measurement, stack đang hiện, stack khác), dùng chung một helper gắn
-annotation vào element; ảnh của measurement tính bằng hàm thuần
-`resolveMeasurementImageIndex` (`lib/viewer`, có unit test). Measurement của
-series không có ảnh thì không điều hướng: panel chỉ liệt kê measurement của
-series đang hiện hoặc của SR tạo trên series đó. Hai đường cũ "series chưa có
-file" và "ảnh đã hiện" đã bị xóa: gắn probe vào mọi đường, 14 regression không
-lần nào đi hết hai đường này, và đọc code cũng thấy không click nào tới được
-chúng. Mỗi đường còn lại có regression: `measurement-navigation` phủ pane đã vẽ
-và stack đang hiện (chỉ đổi ảnh, không `setStack`, không hiện ảnh trung gian,
-kể cả khi ảnh đã hiện sẵn); `sr-cross-series` phủ stack khác (mở SR của series A
-khi pane đang ở series B phải chỉ gọi một `setStack`, bắt đầu ngay ở ảnh đã đo).
-Chỉ đường stack khác đặt điều hướng đang chờ; đường stack đang hiện xóa nó khi
-đã tới ảnh đo.
+series đang hiện), `useSeriesNavigation` (điều hướng đang chờ: series và ảnh
+mà pane chính sẽ mở series ở đó; chọn series mặc định; chọn series từ sidebar)
+và `useViewportRenderRequest` (yêu cầu một pane render; bỏ qua sau khi viewer
+unmount). Hook này tìm engine của pane qua `renderViewportById` rồi gọi hàm thuần
+`renderViewportIfAlive` (`lib/viewer/safeRender`, có unit test), bỏ qua engine
+đã bị hủy theo `hasBeenDestroyed` của Cornerstone. Danh sách của panel là hàm
+thuần `listPanelMeasurements` (có unit test). Hàng đợi nhảy tới measurement và
+việc gộp các lần xóa trùng dùng helper thuần `lib/utils/asyncQueues`. Chờ
+annotation xuất hiện trong state của Cornerstone (`ensureAnnotationAvailable`)
+dùng event `ANNOTATION_ADDED` thay vì poll; đường chờ này có unit test, vì với
+dữ liệu mẫu annotation luôn có sẵn khi điều hướng.
+
+Nhảy tới measurement là command `measurement.jumpTo` với input
+`{ annotationUID }`; measurement tự ghi pane và ảnh của nó. Card của panel gọi
+command này; `useMeasurementNavigation` của mode đăng ký nó và cho các lần nhảy
+chạy lần lượt, chỉ giữ lần chờ mới nhất. Mở SR cũng đi qua hàng đợi đó, nên
+auto-select của `useMeasurementBridge` cũng nhường cho lần nhảy của SR. Phần
+điều hướng là hàm thuần `navigateToMeasurement` (`lib/viewer/measurementNavigation`,
+có unit test với viewport và annotation giả). Hàm này thử lần lượt ba đường
+(pane đã vẽ measurement, pane chính khi đang hiện series đó, series khác) và tìm
+viewport qua `findStackViewport` thay vì `renderingEngineRef`. Phần Cornerstone
+(annotation state, gắn và chọn annotation, hủy thao tác vẽ) đến từ
+`cornerstoneMeasurementAnnotations` của Cornerstone extension. Ảnh của
+measurement tính bằng hàm thuần `resolveMeasurementImageIndex` (`lib/viewer`,
+có unit test). Đổi ảnh vẫn dùng `setImageIdIndex` của Cornerstone, không qua
+`viewport.setImageIndex`. Command đó dùng `jumpToSlice` với `debounceLoading`:
+với ảnh chưa có trong cache, index hiện tại chỉ đổi sau 40 ms, còn đường pane
+chính cần index mới ngay khi await xong. Snapshot của service vẫn theo kịp qua
+`STACK_NEW_IMAGE`. Chọn tool cũng là command (`tool.activate`, do
+`useViewerToolMode` đăng ký), nên toolbar không còn nhận callback chọn tool.
+
+Measurement của series không có ảnh thì không điều hướng: panel chỉ liệt kê
+measurement của series đang hiện hoặc của SR tạo trên series đó. Hai đường cũ
+"series chưa có file" và "ảnh đã hiện" đã bị xóa: gắn probe vào mọi đường, 14
+regression không lần nào đi hết hai đường này, và đọc code cũng thấy không
+click nào tới được chúng. Mỗi đường còn lại có regression:
+`measurement-navigation` phủ pane đã vẽ và pane chính (chỉ đổi ảnh, không
+`setStack`, không hiện ảnh trung gian, kể cả khi ảnh đã hiện sẵn);
+`sr-cross-series` phủ series khác (mở SR của series A khi pane đang ở series B
+phải chỉ gọi một `setStack`, bắt đầu ngay ở ảnh đã đo). Chỉ đường series khác
+đặt điều hướng đang chờ; đường pane chính xóa nó khi đã tới ảnh đo.
 
 Còn lại:
 
 - Viewport service mới sở hữu mount, stack và ảnh hiện tại. Readiness
   (`useImageReadiness`), resize và fit (`useViewportGridResize`,
   `useViewportAutoFitOnResize`), preload và Window/Level đã lưu vẫn là hook
-  riêng đọc viewport của pane; `renderingEngineRef` vẫn được truyền cho vài
-  hook (measurement, auto-fit).
-- Phase 1: runtime đã được dùng cho các thao tác xem của toolbar (Rotate,
-  Flip, Invert, Reset View), cho thanh cuộn của mọi pane
-  (`viewport.setImageIndex`) và cho lifecycle của mọi pane (viewport service).
-  Cine, chọn tool, `measurement.jumpTo` và `viewport.capture` chưa đi qua
-  command; display set service (các pane tự dựng display set từ series) và
-  measurement service của runtime chưa có consumer.
-- Phase 3–4: `BasicViewerImplementation.tsx` (526 dòng) còn giữ hàng đợi chọn
-  measurement, cờ unmount và phần nối các hook. `useMeasurementSelector` (370
-  dòng) vẫn là một hook. Nếu đường stack đang hiện bỏ qua ảnh đã hiện, đường
-  stack khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho
+  riêng đọc viewport của pane. Không hook nào còn giữ `renderingEngineRef`:
+  auto-fit lấy engine từ viewport (`getRenderingEngine`), còn render và điều
+  hướng tìm pane theo id.
+- Phase 1: runtime đã được dùng cho toolbar (chọn tool và các thao tác xem
+  Rotate, Flip, Invert, Reset View), cho thanh cuộn của mọi pane
+  (`viewport.setImageIndex`), cho việc nhảy tới measurement và cho lifecycle
+  của mọi pane (viewport service). Cine và `viewport.capture` chưa đi qua
+  command. Trạng thái cine đang chia đôi: workspace giữ panel, việc chuẩn bị và
+  khóa tương tác, còn mode giữ trạng thái phát và fps. Một command bật/tắt phát
+  sẽ bị effect của workspace tắt ngay khi panel đóng, nên cần gom trạng thái
+  cine về một chỗ trước. Display set service (các pane tự dựng display set từ
+  series) và measurement service của runtime chưa có consumer.
+- Phase 3–4: `BasicViewerImplementation.tsx` (437 dòng) chủ yếu còn là phần nối
+  các hook. Nếu đường pane chính bỏ qua ảnh đã hiện, đường
+  series khác vẫn chọn được measurement nhưng để lại điều hướng đang chờ cho
   series đang hiện; regression không bắt được, nhưng lần điều hướng sau (sidebar
   hay measurement) luôn ghi đè nó, nên chỉ lộ ra nếu engine gắn lại đúng stack
   đó.
